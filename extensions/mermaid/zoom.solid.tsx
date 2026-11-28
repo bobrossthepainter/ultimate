@@ -74,11 +74,29 @@ function Copy(props: { svg: SVGSVGElement | undefined; class: string }) {
   createEffect(
     () => props.svg,
     (svg) => {
-      if (host && svg)
-        host.innerHTML = svg.id ? svg.outerHTML.replaceAll(svg.id, `${svg.id}-full`) : svg.outerHTML
+      if (host && svg) host.replaceChildren(withOwnIds(svg))
     },
   )
   return <div class={props.class} data-agent-hidden ref={host} />
+}
+
+function withOwnIds(svg: SVGSVGElement) {
+  const copy = svg.cloneNode(true) as SVGSVGElement
+  const ids = new Set<string>()
+  for (const element of [copy, ...copy.querySelectorAll('[id]')]) {
+    if (!element.id) continue
+    ids.add(element.id)
+    element.id = `${element.id}-full`
+  }
+  const rename = (text: string) =>
+    text.replace(/#([\w-]+)/g, (match, id: string) => (ids.has(id) ? `#${id}-full` : match))
+  for (const element of [copy, ...copy.querySelectorAll('*')]) {
+    for (const attribute of element.attributes)
+      if (attribute.value.includes('#')) attribute.value = rename(attribute.value)
+  }
+  for (const style of copy.querySelectorAll('style'))
+    style.textContent = rename(style.textContent ?? '')
+  return copy
 }
 
 function ZoomFrame(props: {
@@ -196,7 +214,8 @@ function ZoomFrame(props: {
       dragged = false
       if (event.pointerType !== 'mouse' || event.button !== 0) return
       const owner = vertical(box)
-      if (box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight)
+      const tall = (content?.offsetHeight ?? 0) > owner.clientHeight
+      if (box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight || tall)
         pan = {
           x: event.clientX,
           y: event.clientY,
