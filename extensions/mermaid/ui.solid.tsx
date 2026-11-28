@@ -4,4 +4,4 @@
  * id prefix, so it must be unique on the page), and `token` reads a theme token as `#rrggbb` for a diagram's own styles.
  * Importing this loads Mermaid (several MB): import it only from a lazily loaded module.
  */
-export { draw, token } from './draw.ts'
+export { draw, token } from './draw.web.ts'

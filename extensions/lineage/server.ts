@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../lib/ids.ts'
+import { parseConversationId } from '../../lib/ids.shared.ts'
 import type {
   CompactionResult,
   ConversationId,
@@ -15,7 +15,7 @@ import type {
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { onCommit } from '../../lib/commits.ts'
-import { isMissing, meansNone } from '../../lib/errors.ts'
+import { isMissing, meansNone } from '../../lib/errors.shared.ts'
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { arr, bool, int, lit, obj, opt, str, union } from '@earendil-works/pi-schema'
 import { strEnum } from '../../lib/schema.ts'
@@ -37,7 +37,7 @@ import {
   UsageDoc,
 } from '@earendil-works/pi-durable'
 import { implementAction } from '../../lib/actions.ts'
-import { actingAs, isSideChat } from '../../lib/acting-as.ts'
+import { isSideChat } from '../../lib/acting-as.ts'
 import type { ActionInput } from '../../lib/actions.ts'
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -66,7 +66,7 @@ import {
   FinishedEntry,
 } from './refs.ts'
 import type { MemoryItem } from './refs.ts'
-import { BranchedEntry } from './entries.ts'
+import { BranchedEntry } from './entries.shared.ts'
 import { NoteEntry } from '../entries/api.ts'
 import {
   applyMemoryOps,
@@ -78,10 +78,10 @@ import {
   memoryIndex,
   memoryText,
 } from './memory.ts'
-import { catchup, Seen, seedSeen, watchSeen } from './catchup.ts'
+import { catchupPreparation, Seen, seedSeen, watchSeen } from './catchup.ts'
 import { rewindActions, rewindTask } from './rewind.ts'
 import type { RootEvent } from './types.ts'
-import { compareUrl } from '../../lib/compare.ts'
+import { compareUrl } from '../../lib/compare.shared.ts'
 import { hasLogin, hostDefault } from '../../lib/agents.ts'
 import { admitCompaction } from '../../lib/compaction.ts'
 import { githubRepo } from '../../lib/project-identity.ts'
@@ -1128,11 +1128,12 @@ async function isBranch(tx: Tx, id: ConversationId) {
   return (await unownedRootBeforeWrites(tx, id, roots)) !== undefined
 }
 
-async function refuseTally(tx: Tx, id: ConversationId) {
-  if (!(await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.includes(id)) return
+async function tallyRefusal(tx: Tx, id: ConversationId) {
+  if (!(await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.includes(id)) return undefined
   const tally = await tx.doc(Tally, id)
-  if (tally.since !== undefined)
-    throw new Error(`#${id} is a tally and runs no turns; ask @ultimate to start a branch`)
+  return tally.since === undefined
+    ? undefined
+    : `#${id} is a tally and runs no turns; ask @ultimate to start a branch`
 }
 
 export default function lineageExtension(host: ExtensionHost) {
@@ -1241,14 +1242,16 @@ export default function lineageExtension(host: ExtensionHost) {
   })
   watchSeen(host, context)
   watchTally(host, context)
+  const catchups = catchupPreparation(host, isBranch)
   return defineExtension({
     name: 'lineage',
     tasks: [Notify, WakeAfterPlacedManualCompaction, rewindTask(host)],
     sections: [section('lineage', (input, ctx) => lineageSection(host, input.conversationId, ctx))],
     hooks: [
       hook(GenerationTask, {
-        beforeInput: async (input, api, ctx) => {
-          await refuseTally(api.tx, api.conversationId)
+        refuseInput: (_input, api) => tallyRefusal(api.tx, api.conversationId),
+        prepareInput: ({ conversationId }, ctx) => catchups.prepare(conversationId, ctx),
+        beforeInput: async (_input, api, ctx) => {
           if (await isSideChat(host, api.tx, api.conversationId)) return undefined
           const parent = (await api.tx.conversation(api.conversationId))?.parent
           if (
@@ -1256,7 +1259,7 @@ export default function lineageExtension(host: ExtensionHost) {
             (await api.tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate === parent.conversationId
           )
             return undefined
-          return catchup(host, input, api, ctx, isBranch)
+          return catchups.place(api, ctx)
         },
       }),
       hook(CompactionTask, {
@@ -1336,7 +1339,7 @@ export default function lineageExtension(host: ExtensionHost) {
               ctx,
             )
           }
-          return { summary }
+          return { kind: 'summary', summary }
         },
       }),
     ],
@@ -1349,13 +1352,12 @@ export default function lineageExtension(host: ExtensionHost) {
           to: union([int({ minimum: 1 }), lit('root')]),
           text: str({ minLength: 1 }),
         }),
-        async execute({ to, text }, api, ctx) {
-          const from = await actingAs(host, api.conversationId, ctx)
+        async execute({ to, text }, api) {
           const target = await leaveNote(
             host,
             typeof to === 'number' ? parseConversationId(to) : to,
             text,
-            { from },
+            { from: api.conversationId },
           )
           return { output: [{ type: 'text', text: `Left a note in #${target}.` }] }
         },
@@ -1369,11 +1371,11 @@ export default function lineageExtension(host: ExtensionHost) {
           wake: opt(bool()),
         }),
         ...safeToRerun(
-          'The transactional receipt reuses the task; cancellations and the request-id note tolerate replay.',
+          'The transactional receipt reuses the task; cancelling the replaced tasks tolerates replay.',
         ),
         async execute({ id, wake = true }, api, ctx) {
           const target = parseConversationId(id)
-          const from = await actingAs(host, api.conversationId, ctx)
+          const from = api.conversationId
           if (target === from) throw new Error('A conversation cannot notify on itself')
           const replaced = await api.commit(async (tx) => {
             const receipt = await tx.doc(NotifyReceipts, api.taskId)
@@ -1404,16 +1406,6 @@ export default function lineageExtension(host: ExtensionHost) {
             return pending
           }, ctx)
           for (const task of replaced) await host.harness().abortTask(task, ctx)
-          if (from !== api.conversationId)
-            await leaveNote(
-              host,
-              from,
-              `Side chat #${api.conversationId} requested notification for #${target} (report comes here).`,
-              {
-                from: api.conversationId,
-                requestId: `sidechat:notify:${api.taskId}:${api.callId}`,
-              },
-            )
           host.harness().resume()
           return {
             output: [

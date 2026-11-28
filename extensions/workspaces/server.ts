@@ -1,4 +1,4 @@
-import { parseConversationId } from '../../lib/ids.ts'
+import { parseConversationId } from '../../lib/ids.shared.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { onCommit } from '../../lib/commits.ts'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
@@ -37,7 +37,7 @@ import type { GithubRepo } from './refs.ts'
 import { githubRepo, readGithubRepo } from '../../lib/project-identity.ts'
 import { sweepChecks } from './lander.ts'
 import { landingPending, pendingLandingCards, Workspaces, workspaces } from './workspaces.ts'
-import { rebuiltOnOpen } from '../../lib/errors.ts'
+import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
 export const order = -200
 export const docs = [Workspaces]
 export const userActions = ['setupGit']
@@ -210,11 +210,11 @@ export default function workspaceExtension(host: ExtensionHost) {
         },
       }),
       hook(GenerationTask, {
-        beforeInput: async (_input, api) => {
+        refuseInput: async (_input, api) => {
           const index = await api.tx.doc(Workspaces, ROOT_CONVERSATION_ID)
-          if (Object.values(index.landerConversations).includes(api.conversationId))
-            throw new Error('The lander runs no model; its conversation is the landing log')
-          return undefined
+          return Object.values(index.landerConversations).includes(api.conversationId)
+            ? 'The lander runs no model; its conversation is the landing log'
+            : undefined
         },
       }),
     ],

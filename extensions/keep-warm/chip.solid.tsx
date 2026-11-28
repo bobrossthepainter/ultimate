@@ -20,7 +20,7 @@ import {
   useNow,
 } from '@/sdk/solid'
 import { StandingDoc } from '../subagents/refs.ts'
-import { duration } from './duration.ts'
+import { duration } from './duration.shared.ts'
 import { SetAction, StateAction, WarmDoc } from './refs.ts'
 import type { Setting, Source, WarmState } from './refs.ts'
 

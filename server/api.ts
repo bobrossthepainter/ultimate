@@ -1,4 +1,4 @@
-import { parseConversationId, parseEntryId, offsetEntryId } from '../lib/ids.ts'
+import { parseConversationId, parseEntryId, offsetEntryId } from '../lib/ids.shared.ts'
 import type {
   ConversationId,
   ConversationDocToken,
@@ -10,7 +10,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { onCommit } from '../lib/commits.ts'
-import { inProcess } from '../lib/errors.ts'
+import { inProcess } from '../lib/errors.shared.ts'
 import type {
   ServerEvents,
   ConversationSummary,
@@ -36,7 +36,6 @@ import type { Extensions } from './extensions.ts'
 import { context } from './harness.ts'
 import type { OpenHost, PreparedHost } from './harness.ts'
 import type { createSystem } from './system.ts'
-import { requestSwap } from './supervisor-protocol.ts'
 import { UiState, UiWriters } from '../shared/ui-state.ts'
 import type { JsonValue } from '@earendil-works/chord/json'
 import { diffRevisions } from '@earendil-works/chord/delta'
@@ -48,7 +47,7 @@ import { admit, deviceOf, sourceOf } from './request-security.ts'
 import type { Access } from './request-security.ts'
 import { conversationIndex } from './project.ts'
 import { shortTitle } from '../lib/title.ts'
-import { batch, every } from '../lib/timers.ts'
+import { batch, every } from '../lib/timers.shared.ts'
 
 class HttpError extends Error {
   status: number
@@ -346,6 +345,7 @@ export async function createApi(
         id: record.id,
         ...(record.owner ? { parentConversationId: record.owner.conversationId } : {}),
         ...(!record.owner && record.parent ? { branchOf: record.parent } : {}),
+        ...(record.parent ? { forkOf: record.parent } : {}),
         ...(record.owner ? { ownerTaskId: record.owner.taskId } : {}),
         ...(metadata?.label ? { label: metadata.label } : {}),
         ...(metadata?.external ? { external: metadata.external } : {}),
@@ -793,9 +793,9 @@ export async function createApi(
         if (url.pathname === '/api/restart') {
           const error =
             (await extensions.restartRefusal()) ??
-            (await requestSwap(async (generation) => {
+            (await host.restart(async (generation) => {
               json(202, { ok: true, generation })
-            }, host.build()))
+            }))
           if (!response.writableEnded) json(500, { ok: false, error })
           return true
         }

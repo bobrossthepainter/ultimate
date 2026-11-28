@@ -1,9 +1,9 @@
-import { parseConversationId } from '../../../lib/ids.ts'
+import { parseConversationId } from '../../../lib/ids.shared.ts'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { ActionError, actionMessage, createApi } from './api.ts'
 import { createReads } from './reads.ts'
 import { errorMessage } from './format.ts'
-import { deadline } from '../../../lib/timers.ts'
+import { deadline } from '../../../lib/timers.shared.ts'
 import { linkedConversation } from './link.ts'
 import { HOME, createRegistry } from './registry.ts'
 import { createStore } from './store.ts'
@@ -162,7 +162,7 @@ store.subscribe(() => {
 
   document
     .querySelector('meta[name=theme-color]')
-    ?.setAttribute('content', ui.theme === 'dark' ? '#111112' : '#f9fafb')
+    ?.setAttribute('content', ui.theme === 'dark' ? '#0e0e10' : '#f2f3f5')
 })
 
 const compactFailures = new Set<string>()

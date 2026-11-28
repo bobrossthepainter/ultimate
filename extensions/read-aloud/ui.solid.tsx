@@ -9,7 +9,8 @@
  * `play(index)`, `sentence(step)`, `paragraph(step)`; `state` (a cell: `key`, `index`, `charIndex`, `playing`,
  * `paused`, `blocked`, `streaming`) and `items()`; `idle()` resolves once it is done or another source took over. A source may
  * pass `hold` to `load`: while it returns true, a sentence that would start waits paused for that source's `resume`. `voice`, `openaiVoice`, `rate` and their setters are the shared Speech setting;
- * `setKeyed` records whether the OpenAI voice has a key; `warm()` opens its connection early; `failure` holds the last
+ * `openaiOn` says whether the player uses OpenAI; `setKeyed` records whether the OpenAI voice has a key;
+ * `warm()` opens its connection early; `failure` holds the last
  * error with the key it stopped.
  */
 export { speech } from './voice.solid.tsx'
@@ -18,9 +19,11 @@ export { BLOCKED as SOUND_BLOCKED } from './voice.solid.tsx'
 /** The page's speech player and its settings. */
 export type { Speech } from './voice.solid.tsx'
 /** Split streamed reply parts, or one text, into sentences with their paragraphs; `estimate` gives a sentence's seconds. */
-export { estimate, splitReply, splitSentences } from './speech.ts'
+export { estimate, splitReply, splitSentences } from './speech.web.ts'
+/** Queue text in the system voice at its default speed without interrupting speech; resolves on end or error. */
+export { speakSystem } from './speech.web.ts'
 /** One spoken sentence: its text, paragraph, word starts and its place in its reply (`at`). */
-export type { Sentence } from './speech.ts'
+export type { Sentence } from './speech.web.ts'
 /**
  * Mark what the player speaks in a rendered message: `useSpokenText(elements, spoken)` with the message's root elements
  * (one message, or every message of a reply in order) and, while it has a source, `{ key, spans, span?, play? }`.
@@ -32,12 +35,12 @@ export type { Sentence } from './speech.ts'
  */
 export { useSpokenText } from './spoken.solid.tsx'
 /** What a message being read gives the highlight. */
-export type { SpokenText } from './highlight.ts'
+export type { SpokenText } from './highlight.web.ts'
 /**
  * The one playback bar for the page's player: `status` (Speaking, Reading, Paused…), then paragraph, sentence and time
  * left, the speed, skip by paragraph or sentence, `toggle` (pause or resume), and `stop` when given. `onShow` makes the
- * status a link to the source; `loading` shows a spinner on the toggle; `error` colours the icon and titles the bar; `name`
- * names its controls when another bar may show beside it (`Pause speech in Voice dock`).
+ * status a link to the source; `loading` shows a spinner on the toggle; `error` colours the icon and titles the bar; `name`,
+ * where it shows, names its controls apart from another bar beside it (`Pause speech in Voice dock`).
  */
 export { PlaybackBar } from './bar.solid.tsx'
 /**
@@ -45,5 +48,8 @@ export { PlaybackBar } from './bar.solid.tsx'
  * its controls apart from the composer's.
  */
 export { SpeakerBar } from './reading-bar.solid.tsx'
-/** The voices the OpenAI voice offers. */
-export { VOICES } from './voices.ts'
+/**
+ * The Speech setting's controls (Voice, OpenAI voice, Speed), for a settings popover that shows them among its own;
+ * `name`, where they show, names them apart from another copy on the page. The playback bar opens the same controls from its speed.
+ */
+export { SpeechOptions } from './options.solid.tsx'

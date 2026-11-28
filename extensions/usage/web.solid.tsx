@@ -19,8 +19,8 @@ import {
   useExtensionUiState,
   useNow,
 } from '@/sdk/solid'
-import { FRAMES, isFrame, localDay, shiftDay, windowOf } from './frame.ts'
-import type { Frame } from './frame.ts'
+import { FRAMES, isFrame, localDay, shiftDay, windowOf } from './frame.web.ts'
+import type { Frame } from './frame.web.ts'
 import { AllAction, ReportAction, SpokeAction, SpokesAction } from './refs.ts'
 import type { Bucket, Instance, Kinds, RebuildCause, Report, Spoke } from './refs.ts'
 

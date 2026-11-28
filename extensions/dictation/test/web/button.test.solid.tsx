@@ -3,7 +3,7 @@ import { settle } from '@ui-sdk/core/testing'
 import { createAgent } from '@ui-sdk/solid/agent'
 import { createRoot, createSignal, flush } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { parseConversationId } from '../../../../lib/ids.ts'
+import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import type { StreamedView } from '../../../../shared/protocol.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
@@ -12,12 +12,12 @@ import { spliced } from '../../../../web/src/app/queued.ts'
 import { store as clientStore } from '../../../../web/src/sdk/client.ts'
 import { events } from '@/sdk/solid'
 import { VoiceButton } from '../../button.solid.tsx'
-import { capture } from '../../capture.ts'
+import { capture } from '../../capture.web.ts'
 import type { VoiceStatus } from '../../refs.ts'
-import { startCue, stopCue } from '../../../../lib/cues.ts'
+import { startCue, stopCue } from '../../../../lib/cues.web.ts'
 import { setSoundCues, setTalkMode, talkMode } from '../../routing.solid.tsx'
 
-vi.mock('../../../../lib/cues.ts', () => ({
+vi.mock('../../../../lib/cues.web.ts', () => ({
   startCue: vi.fn<() => void>(),
   stopCue: vi.fn<() => void>(),
 }))
@@ -26,6 +26,7 @@ const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   status: { available: true } as VoiceStatus,
+  settings: { talk: 'tap', shortcut: 'mod+shift+space', cues: true },
   transcribe: vi.fn<(request: unknown, source: string | null) => void>(),
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -38,6 +39,12 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     const path = input as string
     if (path === '/api/extensions/dictation/actions/status')
       return Response.json({ result: harness.status })
+    if (path === '/api/extensions/dictation/actions/settings')
+      return Response.json({ result: harness.settings })
+    if (path === '/api/extensions/dictation/actions/setSettings') {
+      Object.assign(harness.settings, JSON.parse(init?.body as string).args)
+      return Response.json({ result: harness.settings })
+    }
     if (path === '/api/extensions/dictation/actions/transcribe') {
       harness.transcribe(
         JSON.parse(init?.body as string),
@@ -70,6 +77,7 @@ class FakeRecorder extends EventTarget {
   }
   stop() {
     this.state = 'inactive'
+    elapsed += takeMs
     queueMicrotask(() => {
       this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['audio']) }))
       this.dispatchEvent(new Event('stop'))
@@ -77,6 +85,8 @@ class FakeRecorder extends EventTarget {
   }
 }
 
+let takeMs = 0
+let elapsed = 0
 const agent = createAgent()
 const stopTrack = vi.fn<() => void>()
 const microphone = async () => ({ getTracks: () => [{ stop: stopTrack }] })
@@ -92,6 +102,10 @@ beforeEach(({ onTestFinished }) => {
   vi.stubGlobal('MediaRecorder', FakeRecorder)
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('Blob', NodeBlob)
+  takeMs = 2000
+  const now = performance.now.bind(performance)
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + elapsed)
+  onTestFinished(() => clock.mockRestore())
   clientStore.start()
   onTestFinished(() => clientStore.stop())
   harness.sources[0].open()
@@ -220,6 +234,16 @@ it('records for an agent and transcribes into the same composer, leaving the edi
     'agent',
   )
   expect(inserted).toEqual(['hello from the mic'])
+})
+
+it('uploads no take shorter than the spoken minimum and says it was too short', async () => {
+  const container = await mount(16, { available: true })
+  takeMs = 100
+  await press('Dictate into conversation #16')
+  await press('Stop and transcribe into conversation #16')
+  expect(harness.transcribe).not.toHaveBeenCalled()
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe('Too short to transcribe')
+  expect(inserted).toEqual([])
 })
 
 it('toggles with mouse clicks in Hold mode and exposes uniquely named dictation settings', async ({

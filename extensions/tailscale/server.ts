@@ -6,7 +6,7 @@ import { constants, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
 import { exec } from '../../lib/exec.ts'
-import { isMissing } from '../../lib/errors.ts'
+import { isMissing } from '../../lib/errors.shared.ts'
 import { readJson, writeJson, writeTarget } from '../../lib/json-file.ts'
 import { userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -38,6 +38,8 @@ type RetainedProjectOrTemporaryPortClaim = { port: number; owner: string; tempor
 export const reloadOnSettings = true
 const statuses = new WeakMap<ExtensionHost, Status>()
 const retries = new WeakMap<ExtensionHost, () => Promise<void>>()
+export const traceSealed = true
+
 export const actions: Record<string, ExtensionAction> = {
   status: implementAction(
     StatusAction,

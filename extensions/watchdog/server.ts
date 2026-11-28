@@ -1,4 +1,4 @@
-import { parseEntryId, offsetEntryId } from '../../lib/ids.ts'
+import { parseEntryId, offsetEntryId } from '../../lib/ids.shared.ts'
 import type {
   ConversationId,
   Cursor,
@@ -28,7 +28,7 @@ import { Roots, Tally } from '../lineage/api.ts'
 import { WatchdogApi } from './api.ts'
 import type { ReportedFailure } from './api.ts'
 import type { Failure } from './refs.ts'
-import { FailureEntry, StandingFailureEntry } from './entries.ts'
+import { FailureEntry, StandingFailureEntry } from './entries.shared.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 async function isTally(tx: Tx, id: ConversationId) {
@@ -133,6 +133,12 @@ export function diagnose(error: string, assistant?: AssistantMessage) {
   if (missing)
     return {
       hint: `${missing[1] ?? missing[2]} has no login here. Log in again (⌘K → Log in to a provider), or message the conversation: its next run switches to a model that has one`,
+      temporary: false,
+    }
+  // Pi upstream: @earendil-works/pi-claude-code@0.1.0 src/claude-cli.ts (patched) names a failed replay rewrite.
+  if (error.startsWith('Claude Code request rewrite failed: '))
+    return {
+      hint: 'This history does not map onto Claude Code’s request, so every retry fails the same way; switch this conversation to another model or hand its work to a fresh branch, and report the mismatch',
       temporary: false,
     }
   const provider = /OAuth refresh failed for ([\w-]+)/i.exec(error)?.[1] ?? assistant?.provider

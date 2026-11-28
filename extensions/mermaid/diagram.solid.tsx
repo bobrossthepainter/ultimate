@@ -27,7 +27,7 @@ export const Diagram: CodeBlockRenderer = (props) => {
     (input) => {
       if (!input) return undefined
       let cancelled = false
-      import('./draw.ts')
+      import('./draw.web.ts')
         .then(({ draw }) => draw(id, input.code, input.theme))
         .then(
           (svg) => !cancelled && setResult({ svg }),

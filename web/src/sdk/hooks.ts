@@ -28,8 +28,8 @@ import type { ActionRef, DocRef } from '../../../shared/extension-api.ts'
 import { docRef } from '../../../shared/extension-api.ts'
 import { EVENT_FEED } from '../../../shared/events.ts'
 import type { EventData, EventRecord, EventToken } from '../../../shared/events.ts'
-import { deadline, every } from '../../../lib/timers.ts'
-import type { Cancel } from '../../../lib/timers.ts'
+import { deadline, every } from '../../../lib/timers.shared.ts'
+import type { Cancel } from '../../../lib/timers.shared.ts'
 import { actions, allCommands, regionKeys, regionOpenOn, shellKeys } from './actions.ts'
 import type { Region } from './actions.ts'
 import type { CommandItem, ExtensionRecord } from './registry.ts'
@@ -91,6 +91,14 @@ export {
   shortenPath,
 } from './format.ts'
 export { chordOf, formatKeys, isMac } from './keys.ts'
+export {
+  holdEscape,
+  listShortcuts,
+  onShortcutsChanged,
+  registerShortcut,
+  sameKeys,
+  useShortcut,
+} from './shortcuts.ts'
 /** Whether the device types on a touch keyboard, which focusing an input would slide up over the page. */
 export { touchKeyboard } from './viewport.ts'
 /** The installed link, inline-code and code-block renderers of Markdown, in discovery order (`useExtensions()` records). */
@@ -136,7 +144,7 @@ export type {
 } from './types.ts'
 /**
  * The points the core reads: a run's start, the parked runs, a message's reference, the upload target, the empty
- * transcript, the composer's placeholder and talk shortcut, a conversation's kind, a final answer's speaker and where
+ * transcript, the transcript's marks, the composer's placeholder and talk shortcut, a conversation's kind, a final answer's speaker and where
  * an error card sends its report.
  */
 export {
@@ -152,6 +160,8 @@ export {
   ParkedRuns,
   PromptRecorder,
   RunStart,
+  TranscriptMark,
+  TranscriptMarks,
 } from './types.ts'
 /** Whether `region` overlays the page on `viewport` (a phone's sidebar, a phone's or tablet's panel) instead of docking. */
 export { overlays } from './viewport.ts'
@@ -159,7 +169,7 @@ export { overlays } from './viewport.ts'
 export { covered } from './resume.ts'
 /** A transcript's shared frame: its entries and scroll elements, for the contributions it renders. */
 export { createTranscriptFrame } from './transcript-frame.ts'
-export { keepLast } from '../../../lib/errors.ts'
+export { keepLast } from '../../../lib/errors.shared.ts'
 export { cn } from 'cn'
 /** The transcript's and composer's reading column classes, for a card that sits in that column. */
 export { column } from '../app/layout.ts'
@@ -344,12 +354,12 @@ export type UseActionOptions<T = unknown> = {
 
 /**
  * Calls the server action `ref` with `args`, sharing the result across readers of the same action, args and
- * conversation. Refetches on mount, when `on()` changes, at the `every` interval, on focus with `focus`, and after a
+ * conversation. `args` may be an accessor: the read follows its value. Refetches on mount, when `on()` changes, at the `every` interval, on focus with `focus`, and after a
  * restart. Read `data`, `error` and `loading` through their accessors, or call `refetch()` directly.
  */
 export function useAction<Args, T>(
   ref: ActionRef<Args, T>,
-  ...[args, options = {}]: ActionArgs<Args, UseActionOptions<T>>
+  ...[args, options = {}]: ActionArgs<Args | Accessor<Args>, UseActionOptions<T>>
 ) {
   const { state } = shared()
   const scope = useContext(ConversationScope)
@@ -360,7 +370,12 @@ export function useAction<Args, T>(
       const { view, requested } = state()
       conversation = view?.conversation.id ?? requested ?? ROOT
     }
-    return reads.get(ref.extension, ref.name, args, conversation)
+    return reads.get(
+      ref.extension,
+      ref.name,
+      typeof args === 'function' ? (args as Accessor<Args>)() : args,
+      conversation,
+    )
   })
   const [current, setCurrent] = createSignal<ReadState>(() => read().get())
   const interval = createMemo(() =>

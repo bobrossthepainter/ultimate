@@ -8,15 +8,15 @@ import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
-import { discoverAgents, hostDefault } from '../../lib/agents.ts'
+import { agentDefinitions, hostDefault } from '../../lib/agents.ts'
 import { nextAt } from './schedule.ts'
-import type { Automation, Run } from './types.ts'
-import { RUN_TASK } from './types.ts'
+import type { Automation, Run } from './types.shared.ts'
+import { RUN_TASK } from './types.shared.ts'
 import { settledSubmission, submitAndSleep } from '../../lib/settled.ts'
 import type { Automations as Ledger } from './server.ts'
 import { Escalated, Fired } from './refs.ts'
 import { Hold } from './api.ts'
-import { RunLabel } from './types.ts'
+import { RunLabel } from './types.shared.ts'
 const MAX_FIRES_PER_HOUR = 6
 const FIRE_WINDOW_MS = 3600000
 const RETAINED_RUNS = 50
@@ -30,9 +30,7 @@ const terminal = {
   outcome: { status: 'completed' as const, result: null },
 }
 async function definition(host: ExtensionHost, name: string) {
-  const found = (
-    await discoverAgents(host.ultimateRoot, host.projectRoot, host.userHome, host.modelRuntime)
-  ).definitions.find((d) => d.name === name)
+  const found = (await agentDefinitions(host)).definitions.find((d) => d.name === name)
   if (!found) throw new Error(`Unknown agent: ${name}`)
   return found
 }

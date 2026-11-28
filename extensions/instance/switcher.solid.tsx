@@ -17,7 +17,7 @@ import {
   refetchPreviews,
   show,
   subscribe,
-} from './previews.ts'
+} from './previews.web.ts'
 import type { Preview } from './refs.ts'
 
 const port = (url: string) => `:${new URL(url).port}`

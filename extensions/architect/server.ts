@@ -702,7 +702,7 @@ export const actions = {
     const conversation = (await host.harness().conversation(id, context))!
     const content = questionText(question, diagram)
     await host.harness().commit(async (tx) => {
-      const submission = await conversation.submit(tx, {
+      const submission = await conversation.admit(tx, {
         type: 'input',
         content,
         entry: { kind: QuestionEntry.kind, data: question },
@@ -742,7 +742,7 @@ export const actions = {
         ...(pending.note.trim() ? { note: pending.note.trim() } : {}),
       }
       const content = commentsText(feedback, version)
-      const submission = await conversation.submit(tx, {
+      const submission = await conversation.admit(tx, {
         type: 'input',
         content,
         entry: { kind: CommentsEntry.kind, data: feedback },

@@ -23,8 +23,8 @@ import { Raw, RawResponse, ReadableRequest, ReadableResponse } from './body.soli
 import { DiffView } from './diff-view.solid.tsx'
 import { CallAction, ListAction } from './refs.ts'
 import type { WireSummary } from './refs.ts'
-import { WIRE_MODE_KEY, WIRE_PICKED_KEY, WIRE_TAB_KEY } from './state.ts'
-import type { Picked } from './state.ts'
+import { WIRE_MODE_KEY, WIRE_PICKED_KEY, WIRE_TAB_KEY } from './state.web.ts'
+import type { Picked } from './state.web.ts'
 
 type Tab = 'request' | 'response' | 'diff'
 type Mode = 'readable' | 'raw'
@@ -83,11 +83,7 @@ function CallRow(props: { call: WireSummary; selected: boolean; onPick: () => vo
 }
 
 function Detail(props: { n: number; summary: WireSummary; calls: WireSummary[] }) {
-  const call = useAction(CallAction, {
-    get n() {
-      return props.n
-    },
-  })
+  const call = useAction(CallAction, () => ({ n: props.n }))
   const part = useUiState<Tab>(WIRE_TAB_KEY, 'request')
   const mode = useUiState<Mode>(WIRE_MODE_KEY, 'readable')
   const relay = () => props.summary.source === 'relay'

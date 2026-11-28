@@ -1,5 +1,5 @@
-import { deadline } from '../../lib/timers.ts'
-import { inProcess, meansNone, overshadowed, rebuiltOnOpen } from '../../lib/errors.ts'
+import { deadline } from '../../lib/timers.shared.ts'
+import { inProcess, meansNone, overshadowed, rebuiltOnOpen } from '../../lib/errors.shared.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'

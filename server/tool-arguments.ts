@@ -10,9 +10,9 @@ import type {
 } from '@earendil-works/pi-ai'
 import { defineExtension, GenerationTask, hook, ProviderDoc } from '@earendil-works/pi-durable'
 import { traceContext } from './trace.ts'
-import { inProcess } from '../lib/errors.ts'
-import { deadline } from '../lib/timers.ts'
-import type { Cancel } from '../lib/timers.ts'
+import { inProcess } from '../lib/errors.shared.ts'
+import { deadline } from '../lib/timers.shared.ts'
+import type { Cancel } from '../lib/timers.shared.ts'
 import type { CallTrace } from './trace.ts'
 
 export const MAX_WHITESPACE_RUN = 1000
@@ -224,7 +224,7 @@ export function guardStream(
             controller.abort()
             const call = event.partial.content[event.contentIndex]
             const name = call?.type === 'toolCall' ? `${call.name} ` : ''
-            // Pi upstream: @earendil-works/pi-ai@1.6.0 src/utils/retry.ts — RETRYABLE_PROVIDER_ERROR_PATTERN decides which errors a generation retries. Drop when Pi Durable lets a stream mark its error retryable.
+            // Pi upstream: @earendil-works/pi-ai@1.7.0 src/utils/retry.ts — RETRYABLE_PROVIDER_ERROR_PATTERN decides which errors a generation retries. Drop when Pi Durable lets a stream mark its error retryable.
             const errorMessage = `Aborted degenerate tool-call arguments: ${name}arguments contain more than ${MAX_WHITESPACE_RUN} whitespace characters in a row; you can retry your request`
             fail(errorMessage)
             return

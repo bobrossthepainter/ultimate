@@ -16,14 +16,14 @@ import {
 } from '@/sdk/solid'
 import type { Dictation } from '@/sdk/solid'
 import { LoginChanged } from '../models/refs.ts'
-import { deadline } from '../../lib/timers.ts'
-import { base64, capture, unsupported } from './capture.ts'
-import { startCue, stopCue } from '../../lib/cues.ts'
-import type { Sink, Take } from './capture.ts'
+import { deadline } from '../../lib/timers.shared.ts'
+import { base64, capture, MIN_SPOKEN_SECONDS, unsupported } from './capture.web.ts'
+import { startCue, stopCue } from '../../lib/cues.web.ts'
+import type { Sink, Take } from './capture.web.ts'
 import { StatusAction, TranscribeAction } from './refs.ts'
 import { registerBox, soundCues, talkMode } from './routing.solid.tsx'
 import { DictationSettings } from './settings.solid.tsx'
-import { createTalk } from './talk.ts'
+import { createTalk } from './talk.web.ts'
 
 const buttonSize = 'size-6 rounded-md pointer-coarse:size-9'
 const stopSize =
@@ -87,11 +87,13 @@ export function VoiceButton(props: DictationProps) {
       pending = undefined
     },
     error: setError,
-    async finish({ blob }) {
+    async finish({ blob, seconds }) {
       const take = pending
       pending = undefined
       if (soundCues()) stopCue()
-      if (take && blob.size) await transcribe(take.conversation, blob, take.source, take.insert)
+      if (!take) return
+      if (seconds < MIN_SPOKEN_SECONDS) setError('Too short to transcribe')
+      else if (blob.size) await transcribe(take.conversation, blob, take.source, take.insert)
     },
   }
   const sink = () => props.sink ?? defaultSink

@@ -320,12 +320,13 @@ it('starts a lineage branch with a message input and caller attribution, returns
       (m) =>
         m.from === branch &&
         m.to === ultimate &&
-        m.text === `Tool result: Branch #${sameTree.to} started; message ${sameTree.id} sent.`,
+        m.text ===
+          `Tool result: Branch #${sameTree.to} · Same tree started; message ${sameTree.id} sent.`,
     ),
   )
   await until(async () =>
     (await entries(f.server, ultimate)).some((entry) =>
-      JSON.stringify(entry).includes(`Branch #${sameTree.to} started`),
+      JSON.stringify(entry).includes(`Branch #${sameTree.to} · Same tree started`),
     ),
   )
   await f.server.harness.commit(async (tx) => {
@@ -527,10 +528,17 @@ it('keeps a model whose login check is pending or failed, and never trades a sub
     (tx) => configure(tx, dice, { model: { provider: 'openrouter', modelId: dead } }),
     context,
   )
-  const check = vi.spyOn(runtime, 'checkAuth').mockResolvedValueOnce({ type: 'api_key' })
-  await ask(f.server, dice, 'pending')
-  check.mockRejectedValueOnce(new Error('claude auth status timed out'))
+  const check = vi
+    .spyOn(runtime, 'checkAuth')
+    .mockRejectedValue(new Error('claude auth status timed out'))
   await ask(f.server, dice, 'failed')
+  // Checked once, off the commit line; the placement keeps the model without checking again.
+  expect(check).toHaveBeenCalledTimes(1)
+  // A failed check is inconclusive and kept only for that input: the next input checks again.
+  check.mockClear()
+  check.mockResolvedValue({ type: 'api_key' })
+  await ask(f.server, dice, 'pending')
+  expect(check).toHaveBeenCalledTimes(1)
   expect(await model()).toEqual({ provider: 'openrouter', modelId: dead })
   expect(await fallbacks()).toEqual([])
   check.mockRestore()

@@ -4,7 +4,7 @@ import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generati
 import { defineExtension } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
-import { rebuiltOnOpen, inProcess, isMissing, settled } from '../../lib/errors.ts'
+import { rebuiltOnOpen, inProcess, isMissing, settled } from '../../lib/errors.shared.ts'
 import { spawn } from '../../lib/spawn.ts'
 import { startRelay } from './relay.ts'
 import type { Discovery, Relay, RunAgy } from './relay.ts'

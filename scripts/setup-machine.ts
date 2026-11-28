@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { alive } from '../lib/lock.ts'
-import { meansNone } from '../lib/errors.ts'
+import { meansNone } from '../lib/errors.shared.ts'
 import { projectHome } from '../lib/project-paths.ts'
 
 export interface UnitOptions {

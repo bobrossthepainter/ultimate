@@ -1,4 +1,4 @@
-import { inProcess, overshadowed, rebuiltOnOpen, retriedLater } from '../../lib/errors.ts'
+import { inProcess, overshadowed, rebuiltOnOpen, retriedLater } from '../../lib/errors.shared.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'

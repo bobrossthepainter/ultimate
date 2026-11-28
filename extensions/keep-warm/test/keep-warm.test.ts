@@ -7,8 +7,8 @@ import {
   resolvePolicy,
   streakAfterPing,
   timeline,
-} from '../due.ts'
-import type { Policy, Situation } from '../due.ts'
+} from '../due.shared.ts'
+import type { Policy, Situation } from '../due.shared.ts'
 import { cacheTiming, oneTokenPayload, rewriteCost, warmCost } from '../server.ts'
 
 const now = Date.parse('2026-11-16T12:00:00Z')

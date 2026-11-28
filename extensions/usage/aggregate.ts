@@ -1,7 +1,7 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ConversationId, EntryRecord } from '@earendil-works/pi-durable'
-import { cacheBusts, promptTokens } from '../../lib/context-usage.ts'
+import { cacheBusts, promptTokens } from '../../lib/context-usage.shared.ts'
 import type { Bucket, Kinds, RebuildCause, Report } from './refs.ts'
 
 export type Call = {

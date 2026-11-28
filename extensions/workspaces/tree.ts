@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import type { ExecService } from '../exec/api.ts'
-import { isMissing, overshadowed } from '../../lib/errors.ts'
+import { isMissing, overshadowed } from '../../lib/errors.shared.ts'
 
 const configuredCommandTimeoutMs = 300_000
 

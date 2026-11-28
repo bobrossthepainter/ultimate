@@ -11,8 +11,8 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { implementAction } from '../../lib/actions.ts'
 import { defineEffect } from '../../lib/effect.ts'
-import { inProcess } from '../../lib/errors.ts'
-import { batch, deadline } from '../../lib/timers.ts'
+import { inProcess } from '../../lib/errors.shared.ts'
+import { batch, deadline } from '../../lib/timers.shared.ts'
 import { spawn, execFile } from '../../lib/spawn.ts'
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -544,9 +544,8 @@ export default function acp(host: ExtensionHost) {
     tasks: [local.StopConcluded],
     hooks: [
       hook(GenerationTask, {
-        beforeInput: async (_input, { tx, conversationId }) => {
-          if ((await tx.doc(Session, conversationId)).status) throw new Error(ownInput)
-        },
+        refuseInput: async (_input, { tx, conversationId }) =>
+          (await tx.doc(Session, conversationId)).status ? ownInput : undefined,
       }),
     ],
   })

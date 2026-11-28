@@ -1,4 +1,4 @@
-import { meansNone, overshadowed } from '../../lib/errors.ts'
+import { meansNone, overshadowed } from '../../lib/errors.shared.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { constants, existsSync } from 'node:fs'

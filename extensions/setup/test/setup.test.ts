@@ -121,6 +121,7 @@ async function checkHost(options: { logins: string[]; oauth?: string[]; openaiBa
           },
     want: () => undefined,
     harness: () => ({ snapshot: async () => undefined }),
+    resource: <T>(_key: string, create: () => T) => create(),
   } as unknown as Parameters<typeof check>[0]
 }
 
@@ -344,7 +345,7 @@ it('warns while the project setup is undecided, without judging the settings it 
     expect.objectContaining({
       area: 'Project setup',
       status: 'warn',
-      fix: { label: 'Decide', command: 'onboarding.extensions' },
+      fix: { label: 'Decide', command: 'manager.open' },
     }),
   ])
   expect(await areas(true)).toEqual([

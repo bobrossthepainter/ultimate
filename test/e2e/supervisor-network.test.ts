@@ -32,7 +32,7 @@ it('keeps network access off by default', async () => {
 }, 60000)
 
 it('serves direct IPv4 network access only when opted in, retaining host and origin checks across a core swap', async () => {
-  const running = await fixture(['--host', '0.0.0.0'])
+  const running = await fixture({ args: ['--host', '0.0.0.0'] })
   const lan = networkUrl(running.url)
   expect(running.output()).toContain('Listening on all IPv4 interfaces without authentication')
   expect(running.output()).toContain(lan)
@@ -64,7 +64,7 @@ it('serves direct IPv4 network access only when opted in, retaining host and ori
 
 it('admits an explicitly allowed hostname, preserving origin checks across a core swap', async () => {
   const origin = 'http://tais.bb-1.cosmick8s.cc:4747'
-  const running = await fixture(['--host', '0.0.0.0', '--allowed-origin', origin])
+  const running = await fixture({ args: ['--host', '0.0.0.0', '--allowed-origin', origin] })
   const lan = networkUrl(running.url)
   // Connect locally but send the browser's real Host and Origin, without relying on external DNS.
   const headers = { host: new URL(origin).host, origin }
@@ -93,7 +93,7 @@ it('admits an explicitly allowed hostname, preserving origin checks across a cor
 
 it('admits a TLS reverse proxy origin on the loopback listener for HTTP, SSE and a core swap', async () => {
   const origin = 'https://tais.bb-1.cosmick8s.cc:8443'
-  const running = await fixture(['--proxy-origin', origin])
+  const running = await fixture({ args: ['--proxy-origin', origin] })
   // What nginx sends with `proxy_set_header Host $http_host` and the browser's own Origin.
   const headers = {
     host: new URL(origin).host,

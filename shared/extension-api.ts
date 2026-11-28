@@ -47,7 +47,6 @@ export const defaultOff: readonly string[] = [
   'classify',
   'phase',
   'sounds',
-  'voice-live',
   'voice-chatgpt',
   'acp',
   'antigravity',

@@ -1,4 +1,4 @@
-import { parseConversationId, offsetEntryId } from '../../lib/ids.ts'
+import { parseConversationId, offsetEntryId } from '../../lib/ids.shared.ts'
 import type { ConversationId, Cursor, EntryId, JsonObject, Tx } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
@@ -16,7 +16,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { Branch } from '../lineage/api.ts'
 import { SubmissionLanded } from '../workspaces/api.ts'
 import { PlanApi } from './api.ts'
-import { confirmed, criteriaCounts, criteriaOfBody, currentEpic, raise } from './progress.ts'
+import { confirmed, criteriaCounts, criteriaOfBody, currentEpic, raise } from './progress.shared.ts'
 import { PlanDoc, ProgressDoc, TaskIndexDoc } from './refs.ts'
 import type { EpicProgress, Estimate } from './refs.ts'
 import { safeToRerun } from '../../lib/replay.ts'
@@ -225,7 +225,7 @@ export default (host: ExtensionHost) => {
   return defineExtension({
     name: 'plan',
     hooks: [
-      // Pi upstream: @earendil-works/pi-durable@1.6.0 — patched transactional beforeInput hook.
+      // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
       hook(GenerationTask, {
         beforeInput: async (_input, { tx, conversationId }) => {
           if ((await tx.doc(Started, conversationId)).started) return undefined

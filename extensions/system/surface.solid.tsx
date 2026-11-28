@@ -28,7 +28,6 @@ import {
   useSurface,
   useUiState,
 } from '@/sdk/solid'
-import { useAutomations, timerWaits } from '../automations/ui.solid.tsx'
 import { useOverview } from '../conversations/ui.solid.tsx'
 import { MessagesDoc } from '../messages/refs.ts'
 import {
@@ -38,12 +37,13 @@ import {
   useRemoteProgress,
   useUnderway,
   waitLabel,
+  WaitTimers,
 } from '../messages/ui.solid.tsx'
 import { StandingDoc } from '../subagents/refs.ts'
 import { LaneTree } from './hierarchy.solid.tsx'
 import { Axis, laneState } from './lanes.solid.tsx'
-import { windows } from './layout.ts'
-import type { WindowName } from './layout.ts'
+import { windows } from './layout.web.ts'
+import type { WindowName } from './layout.web.ts'
 import { LanesAction } from './refs.ts'
 import type { Lane, LaneLink } from './refs.ts'
 import { Stream } from './stream.solid.tsx'
@@ -66,8 +66,7 @@ function useStates() {
   const summaries = createMemo(() => new Map(conversations().map((item) => [item.id, item])))
   const standing = useDocOf(() => ROOT, StandingDoc)
   const primary = () => standing()?.ultimate
-  const automations = useAutomations(() => 5000)
-  const timers = createMemo(() => timerWaits(automations().data, standing()))
+  const timers = useProvided(WaitTimers, () => null)
   const underway = useUnderway()
   const primaryWait = createMemo(() => {
     const id = primary()
@@ -117,15 +116,11 @@ function useStates() {
 type LanesResult = { now: string; lanes: Lane[]; links: LaneLink[]; more?: number }
 
 function useLanes(currentRange: () => number, isLive: () => boolean) {
-  const read = useAction(
-    LanesAction,
-    {
-      get windowMs() {
-        return currentRange()
-      },
-    },
-    { conversation: ROOT, onError: keepLast, every: () => (isLive() ? 2000 : undefined) },
-  )
+  const read = useAction(LanesAction, () => ({ windowMs: currentRange() }), {
+    conversation: ROOT,
+    onError: keepLast,
+    every: () => (isLive() ? 2000 : undefined),
+  })
   return createMemo<{ range: number; data?: LanesResult; error?: unknown }>((previous) => {
     const range = currentRange()
     const data = read.data() ?? (previous?.range === range ? previous.data : undefined)

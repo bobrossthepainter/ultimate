@@ -1,7 +1,7 @@
 import { lstat, readlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ExecService } from '../exec/api.ts'
-import { errnoCode, meansNone } from '../../lib/errors.ts'
+import { errnoCode, meansNone } from '../../lib/errors.shared.ts'
 import type { ReviewDiff, ReviewFile, ReviewKind } from './refs.ts'
 
 type FilePatchByteCap = number

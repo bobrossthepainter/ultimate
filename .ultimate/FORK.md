@@ -16,7 +16,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `bin/ultimate.ts`, `server/main.ts`, `extensions/instance/server.ts`, `extensions/review/file-diff.solid.tsx` (comment ids without
   `crypto.randomUUID`, missing on plain-HTTP LAN pages; re-applied on upstream's Solid review in the 2026-11-23 merge),
-  `test/e2e/supervisor-*`
+  `test/e2e/supervisor-*` (since the 2026-11-28 merge `launch`/`fixture` take `{ args, prepare }`, upstream's
+  `prepare` beside the fork's flags)
 - Why: `--host`/`--allowed-origin` for private-network access (since the 2026-11-24 merge listed in upstream's
   `--help` usage), `--proxy-origin` for a loopback TLS reverse proxy (HTTP
   and SSE; no HMR socket)
@@ -28,7 +29,12 @@ so branches adding divergences in parallel do not edit the same lines.
   2026-11-25 merge; the fork's `api.ts` with the `dictation.transcriber` point, `refs.ts` `secret`, and in upstream's
   `button.solid.tsx` the status re-check on extension or login changes and opening Secrets only for a named `secret`),
   `shared/extension-api.ts`, voice tests. Since the 2026-11-17 merge, `extensions/dictation/server.ts` reads the key with upstream's shared
-  `openaiSecretOrNonOAuthKey` from `lib/openai.ts`; the fork keeps only its `VoiceHost` type with `want`
+  `openaiSecretOrNonOAuthKey` from `lib/openai.ts`; the fork keeps only its `VoiceHost` type with `want`. Since the 2026-11-28 merge upstream picks a transcriber in
+  `lib/transcribe.ts` (a local `dictation.command`, else an OpenAI API key; side chat uses it too). The fork's
+  `dictation.transcriber` point sits between them in `extensions/dictation/server.ts` (`provided`): a local command
+  still wins, then the point, then the key. Side chat's voice turns use upstream's `lib/transcribe.ts` only, so they do
+  not go through voice-chatgpt; upstream's `voice-live` became `side-chat` and is on by default, so only
+  `voice-chatgpt` stays in `defaultOff`
 - Why: Dictation through the ChatGPT (openai-codex) subscription
 - Upstream: candidate
 
@@ -103,7 +109,10 @@ so branches adding divergences in parallel do not edit the same lines.
   `extensions/subagents/server.ts` keeps its stop-time `git diff` on the `Exec` service, dropping upstream's
   `lib/exec.ts` import, second 2026-11-23 merge), `vite.config.ts` host-local allowlist (`extensions/video/server.ts`:
   upstream's ffmpeg/ffprobe on uploaded videos in Ultimate's own home, 2026-11-24 merge; `lib/machine.ts` runs
-  `scutil` for this machine's own name and stays local)
+  `scutil` for this machine's own name and stays local; 2026-11-28 merge: upstream's `refFiles` in `lib/git.ts` takes the
+  `Git` to run like `isolatable`, so `extensions/prompt/server.ts`'s clone-head memo reads through `exec.git`, and
+  `lib/transcribe.ts`'s local `dictation.command` spawns on the machine running Ultimate, where the microphone's
+  recording is)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -170,10 +179,11 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Mermaid extension
 
-- Touches: `extensions/mermaid/`, `package.json` + `pnpm-lock.yaml` (`mermaid`), `tsconfig.web.json` (`draw.ts`).
+- Touches: `extensions/mermaid/`, `package.json` + `pnpm-lock.yaml` (`mermaid`). Since the 2026-11-28 merge (upstream's
+  `*.web.ts`/`*.shared.ts` browser file names, no `tsconfig.web.json`) Mermaid sits in `draw.web.ts`.
   Upstream's Markdown renderer became Solid in the 2026-11-20 merge, so `codeBlocks` renderers are Solid components:
-  the diagram is `diagram.solid.tsx` (theme read from the `dark` class on `<html>`), Mermaid itself sits in `draw.ts`,
-  loaded with the first diagram, and `ui.solid.tsx` re-exports `draw` and `token` for the architect. Since the
+  the diagram is `diagram.solid.tsx` (theme read from the `dark` class on `<html>`), Mermaid itself sits in `draw.ts` (`draw.web.ts` since
+  the 2026-11-28 merge), loaded with the first diagram, and `ui.solid.tsx` re-exports `draw` and `token` for the architect. Since the
   2026-11-23 merge (upstream's Solid-only core) the facet is `web.solid.tsx`
 - Why: `mermaid` code blocks in messages draw as diagrams in the theme's colours, Mermaid loaded with the first one
 - Upstream: candidate
@@ -226,7 +236,9 @@ so branches adding divergences in parallel do not edit the same lines.
   `promptCache`, idle transcript `ok` pings, mid-run one-token replay kept in memory only, the `@ultimate` and
   `branch` chips, README, tests), `lib/agents.ts` (`cache:` definition field), `extensions/subagents/` (`CachePolicy`
   type, save, Prompt cache field in the Agents editor, test), `agents/ultimate.md` and `agents/coordinator.md`
-  (`cache:` defaults), `tsconfig.web.json` (`keep-warm/duration.ts`), `test/ui-changed.test.ts` (`set { id, warm }`)
+  (`cache:` defaults), `test/ui-changed.test.ts` (`set { id, warm }`). Since the 2026-11-28 merge `extensions/keep-warm/`
+  is the PR branch's rebased version (`d80aa8ad`: `due.shared.ts`, `duration.shared.ts`, upstream's single tsconfig),
+  with `beforeCompact` returning Pi 1.7.0's tagged `{ kind: 'summary', summary }`
 - Why: one warmer for @ultimate and branch coordinators on any cache lifetime, configured per agent and overridden
   per conversation from its chip, so 5-minute caches such as Copilot's stay warm idle and through long tool runs.
   Since 2026-11-26 the fork runs PR #410's code as is; the fork's own `extensions/cache-warming` is gone (no
@@ -255,8 +267,7 @@ so branches adding divergences in parallel do not edit the same lines.
 - Why: Usage surface: list-price cost of this instance's model calls by day, cost type, cache rebuilds (with cause),
   role, model and branch (with cache hit rate and rebuilds), and the same for every other Ultimate it reaches (hub
   and spokes); spokes without the extension show their `pi.usage` totals. Today and custom date ranges (`frame.ts`,
-  #40887) joined it in the 2026-11-23 merge, when the surface became Solid (`web.solid.tsx`; `frame.ts` in
-  `tsconfig.web.json`)
+  #40887) joined it in the 2026-11-23 merge, when the surface became Solid (`web.solid.tsx`; `frame.web.ts` since the 2026-11-28 merge)
 - Upstream: local-only (written generically, so it could be given back)
 
 ### @ultimate routes forwarded insights
@@ -282,30 +293,6 @@ so branches adding divergences in parallel do not edit the same lines.
   project is served by Caddy, `instance start` and the preview demo publish the preview at
   `https://<domain>:9490–9499`, and that link is the one handed to the user; without Caddy nothing changes
 - Upstream: local-only (Caddy is fork-only; the `server/main.ts` line is a candidate on its own)
-
-### Side chats from branches
-
-- Touches: `extensions/side-chat/` (open from a branch, fork at the newest finished step, read-only branch copies,
-  labels naming main), `extensions/lineage/server.ts` (`branchOf` and catch-up skip side chats), `lib/acting-as.ts`
-  (`isSideChat`), `extensions/sidebar/` (`sidebar.under-branch` point; since the 2026-11-22 merge it lives
-  in upstream's `points.ts` with an object input `{ conversation }`, rendered by the Solid in-flight row in
-  `root.solid.tsx`), `agents/coordinator.md` (one
-  paragraph). Since the 2026-11-18 merge it sits beside upstream's question side chats (`open {message}`, read-only
-  by `question`): branch copies keep `readOnly`, question copies keep upstream's `readOnlyCall` list; `Stage`, `Cut`
-  and the header name the main (`@ultimate`, `#id · title`, or the asker); `isSideChat` in `lib/acting-as.ts` is now
-  upstream's. Since the 2026-11-21 merge the composer frame is upstream's Solid `frame.solid.tsx`, with the fork's
-  branch main re-applied (`mainName`/`shortName` in `logic.ts`). Since the 2026-11-23 merge the rest is upstream's
-  Solid `web.solid.tsx` with the fork re-applied: `UnderBranch` rows, the main's name in `Stage`, the header and `Cut`,
-  and `Unlisted` by the `side-chat` label; `UnderBranch` is a Solid point exported from `sidebar/ui.solid.tsx`. A later
-  2026-11-23 merge moved upstream's `codemode` onto Pi Durable's `createCodemodeExtension` so nested calls (including
-  `action` and `tell`) run through `ToolTask.beforeTool`, letting the fork drop `lib/side-chat-guard.ts` and all
-  divergence in `extensions/codemode/server.ts` (`blockedInReadOnlySideChat` now lives in `extensions/side-chat/server.ts`
-  blocking `action`, `tell` and `remember`). The 2026-11-24 merge moved upstream's fork helpers into
-  `lib/settled-answer.ts`; the fork imports `answerIncludingClosingToolResults` from there (question side chats) and
-  keeps only `newestClosedRound`
-- Why: ask a running branch questions without disturbing it; a branch is usually mid-run, so the fork point moved
-  from the last answered input to the newest finished tool round, for @ultimate too
-- Upstream: candidate
 
 ### Upstream diagrams off
 

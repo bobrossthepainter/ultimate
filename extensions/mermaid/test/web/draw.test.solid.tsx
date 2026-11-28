@@ -8,7 +8,7 @@ vi.mock('mermaid', () => ({
 }))
 
 it('draws a label with an HTML line break as an svg at its natural width', async () => {
-  const { draw } = await import('../../draw.ts')
+  const { draw } = await import('../../draw.web.ts')
   const host = document.createElement('div')
   host.innerHTML = await draw('d', 'flowchart TD\n  A["line1<br>line2"]', 'light')
   const svg = host.firstElementChild!

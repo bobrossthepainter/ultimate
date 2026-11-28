@@ -18,14 +18,14 @@ import type {
 import { ConversationsApi } from '../conversations/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { scanNonterminalTasks } from './tasks.ts'
-import { isOpen } from '../../lib/message-state.ts'
+import { isOpen } from '../../lib/message-state.shared.ts'
 import type { LandingOutput, Owner, Serves } from './addresses.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { locate, postAction } from '../../lib/remote.ts'
 import { Messages, MessageSent } from './api.ts'
 import type { Message } from './api.ts'
-import { imagesOf } from '../../lib/entries.ts'
+import { imagesOf } from '../../lib/entries.shared.ts'
 import { append, terminal } from './log.ts'
 import { EarlyReplies, remoteLabel, sameOwner, Serving, servesLine } from './addresses.ts'
 import { MessageEntry, ReplyEntry } from '../entries/api.ts'
@@ -457,7 +457,7 @@ export function delivery(host: ExtensionHost) {
                   { kind: 'tell', key: m.remote.key },
                   `tell to ${remoteLabel(m.remote)}`,
                 )
-              else await sender.submit(tx, draft)
+              else await sender.admit(tx, draft)
             }
             const stored = (await tx.doc(Messages, ROOT_CONVERSATION_ID)).messages.find(
               (item) => item.id === m.id,
@@ -498,9 +498,9 @@ export async function submitOutput(
   reservation?: LandingOutput,
 ) {
   const primary = (await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate
-  if (to.id !== primary) return to.submit(tx, draft)
+  if (to.id !== primary) return to.admit(tx, draft)
   const { owners } = await tx.doc(Serving, ROOT_CONVERSATION_ID)
-  const submission = await to.submit(tx, draft)
+  const submission = await to.admit(tx, draft)
   let tracksSubmission = false
   for (const record of Object.values(owners)) {
     if (

@@ -3,8 +3,8 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { ReadableStream as NodeReadableStream } from 'node:stream/web'
-import { inProcess, meansNone, settled } from '../../lib/errors.ts'
-import { deadline } from '../../lib/timers.ts'
+import { inProcess, meansNone, settled } from '../../lib/errors.shared.ts'
+import { deadline } from '../../lib/timers.shared.ts'
 
 export const CODE_ASSIST = 'https://daily-cloudcode-pa.googleapis.com'
 

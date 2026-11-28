@@ -5,7 +5,7 @@ import { flush } from 'solid-js'
 import { expect, it, vi } from 'vitest'
 import { ROOT } from '@/sdk/solid'
 import { provide } from '@/sdk/types.ts'
-import { parseConversationId, parseEntryId } from '../../../../lib/ids.ts'
+import { parseConversationId, parseEntryId } from '../../../../lib/ids.shared.ts'
 import { SOURCE_HEADER } from '../../../../shared/protocol.ts'
 import type { ExtensionActionRequest, UiUpdateRequest } from '../../../../shared/protocol.ts'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
@@ -17,7 +17,7 @@ import { ConversationPhase } from '../../../conversations/ui.solid.tsx'
 import { RootsDoc } from '../../../lineage/refs.ts'
 import { MessagesDoc } from '../../../messages/refs.ts'
 import { RunsDoc, StandingDoc } from '../../../subagents/refs.ts'
-import { PreviewUp, UnderBranch } from '../../points.ts'
+import { PreviewUp } from '../../points.web.ts'
 import { Conversations } from '../../sidebar.solid.tsx'
 
 const harness = vi.hoisted(() => ({
@@ -254,28 +254,6 @@ it('uses the running preview for user waits and idle branches', async ({ onTestF
   await settle()
   flush()
   expect(row.querySelector('[title="waits on you"]')).not.toBeNull()
-})
-
-it('nests the rows other extensions provide under an in-flight branch', async ({
-  onTestFinished,
-}) => {
-  await registry.setLoaders({
-    'extensions/sample/web.solid.tsx': async () => ({
-      default: {
-        provides: [
-          provide(UnderBranch, (props) => (
-            <span data-under-branch={props.conversation}>side chat</span>
-          )),
-        ],
-      },
-    }),
-  })
-  const { container } = await mount(onTestFinished)
-  await settle()
-  flush()
-  const row = container.querySelector(`[data-in-flight="${branch}"]`)!.closest('li')!
-  expect(row.querySelector(`[data-under-branch="${branch}"]`)?.textContent).toBe('side chat')
-  await registry.setLoaders({})
 })
 
 it('lets an agent switch, rename, and persist a folded section', async ({ onTestFinished }) => {

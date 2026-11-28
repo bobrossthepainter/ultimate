@@ -2,7 +2,7 @@ import { children, createMemo, Match, Switch } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import type { LinkRenderer } from '@/sdk/solid'
 import { cn, useExternal, useSystem } from '@/sdk/solid'
-import { at, label } from './links.ts'
+import { at, label } from './links.web.ts'
 import {
   canFrameLoopbackPreviews,
   getPreviews,
@@ -10,7 +10,7 @@ import {
   reachable,
   show,
   subscribe,
-} from './previews.ts'
+} from './previews.web.ts'
 import type { Preview } from './refs.ts'
 
 type Target =

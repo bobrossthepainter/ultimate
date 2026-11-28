@@ -11,7 +11,7 @@ import type {
 import type { ActionContext } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
-import { rebuiltOnOpen } from '../../lib/errors.ts'
+import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
 import { onCommit } from '../../lib/commits.ts'
 import { postAction, reachable, selfAddress } from '../../lib/remote.ts'
 import { Started as StartedEvent } from '../subagents/api.ts'

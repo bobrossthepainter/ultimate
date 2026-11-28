@@ -1,5 +1,5 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
-import { cell } from '../../lib/cell.ts'
+import { cell } from '../../lib/cell.web.ts'
 import { events, showSurface, useEvent, useExtensionUiState, useExternal } from '@/sdk/solid'
 import type { Part } from './parts.solid.tsx'
 

@@ -28,6 +28,7 @@ export default defineConfig({
     categories: { correctness: 'error', suspicious: 'error' },
     rules: {
       'import/no-cycle': 'error',
+      'typescript/no-import-type-side-effects': 'error',
       'typescript/no-unsafe-type-assertion': 'off',
       'promise/always-return': 'off',
       'typescript/no-floating-promises': ['error', { ignoreVoid: false }],
@@ -72,7 +73,7 @@ export default defineConfig({
       },
       {
         files: ['**/*'],
-        excludeFiles: ['test/**', 'extensions/*/test/**', 'lib/errors.ts'],
+        excludeFiles: ['test/**', 'extensions/*/test/**', 'lib/errors.shared.ts'],
         rules: { 'ultimate/no-silent-catch': 'error' },
       },
       {
@@ -100,12 +101,9 @@ export default defineConfig({
         excludeFiles: [
           'test/**',
           'extensions/*/test/**',
-          'lib/errors.ts',
-          'extensions/review/drafts.ts',
-          'extensions/sounds/conductor.ts',
-          'extensions/sounds/engine.ts',
-          'extensions/sounds/speaker.ts',
-          'extensions/sounds/tones.ts',
+          'lib/errors.shared.ts',
+          'extensions/**/*.web.ts',
+          'lib/**/*.web.ts',
         ],
         rules: { 'ultimate/no-unowned-work': 'error' },
       },
@@ -120,7 +118,11 @@ export default defineConfig({
           'shared/**',
           'web/**',
         ],
-        excludeFiles: ['extensions/*/test/**', '.ultimate/extensions/*/test/**', 'lib/timers.ts'],
+        excludeFiles: [
+          'extensions/*/test/**',
+          '.ultimate/extensions/*/test/**',
+          'lib/timers.shared.ts',
+        ],
         rules: { 'ultimate/no-raw-timer': 'error' },
       },
       {
@@ -184,6 +186,12 @@ export default defineConfig({
                   message:
                     'lib/ holds pure helpers; core runtime behaviour comes from host capabilities.',
                 },
+                {
+                  group: ['**/*.web.ts', '**/*.solid.tsx'],
+                  allowTypeImports: true,
+                  message:
+                    'Server code cannot run browser modules; move what both need into a *.shared.ts file.',
+                },
               ],
             },
           ],
@@ -191,8 +199,8 @@ export default defineConfig({
       },
       {
         // An extension's test/ folder is not part of it: its tests set up the core and other extensions as test/ does.
-        files: ['extensions/**'],
-        excludeFiles: ['extensions/*/test/**'],
+        files: ['extensions/**', '.ultimate/extensions/**'],
+        excludeFiles: ['extensions/*/test/**', '.ultimate/extensions/*/test/**'],
         rules: {
           'no-restricted-imports': [
             'error',
@@ -202,6 +210,12 @@ export default defineConfig({
                   group: ['**/server/**', '**/bin/**'],
                   allowTypeImports: true,
                   message: 'Use host capabilities for core runtime behaviour.',
+                },
+                {
+                  group: ['**/*.web.ts', '**/*.solid.tsx'],
+                  allowTypeImports: true,
+                  message:
+                    'Server code cannot run browser modules; move what both need into a *.shared.ts file.',
                 },
               ],
             },
@@ -226,12 +240,7 @@ export default defineConfig({
         rules: { 'ultimate/api-only-imports': 'error', 'ultimate/declared-requires': 'error' },
       },
       {
-        files: [
-          'extensions/*/api.ts',
-          'extensions/*/refs.ts',
-          'extensions/*/ui.tsx',
-          'extensions/*/ui.solid.tsx',
-        ],
+        files: ['extensions/*/api.ts', 'extensions/*/refs.ts', 'extensions/*/ui.solid.tsx'],
         rules: { 'ultimate/api-file-shape': 'error', 'ultimate/api-naming': 'error' },
       },
       {
@@ -250,9 +259,15 @@ export default defineConfig({
         rules: { 'ultimate/no-raw-stream': 'error' },
       },
       {
-        files: ['web/src/**', 'extensions/**/*.tsx', '.ultimate/extensions/**/*.tsx'],
+        files: [
+          'web/src/**',
+          'lib/**/*.{web,shared}.ts',
+          'extensions/**/*.{tsx,web.ts,shared.ts}',
+          '.ultimate/extensions/**/*.{tsx,web.ts,shared.ts}',
+        ],
         excludeFiles: ['extensions/*/test/**', '.ultimate/extensions/*/test/**'],
         rules: {
+          'ultimate/browser-file-names': 'error',
           // In the page `void` marks a call not awaited on purpose: client.ts turns an unhandled action failure into a
           // notice, and nothing can take the process down.
           'typescript/no-floating-promises': ['error', { ignoreVoid: true }],
@@ -261,13 +276,85 @@ export default defineConfig({
             {
               patterns: [
                 {
-                  group: ['node:*', '**/server/**'],
+                  group: ['node:*', 'node:*/**', '**/server/**'],
                   message: 'Browser code cannot import Node or server modules.',
                 },
                 {
                   group: ['**/bin/**'],
                   allowTypeImports: true,
                   message: 'Use host capabilities for core runtime behaviour.',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // Replaces the browser restriction above for *.shared.ts, so it repeats it and adds browser modules.
+        files: ['extensions/**/*.shared.ts', '.ultimate/extensions/**/*.shared.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  group: ['node:*', 'node:*/**', '**/server/**'],
+                  message: 'Browser code cannot import Node or server modules.',
+                },
+                {
+                  group: ['**/bin/**', '**/*.web.ts', '**/*.solid.tsx'],
+                  allowTypeImports: true,
+                  message:
+                    'The server runs a *.shared.ts file too, so it imports no browser module.',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // Replaces the browser restriction above for lib/, so it repeats it and adds what lib/ never imports.
+        files: ['lib/**/*.web.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  group: ['node:*', 'node:*/**', '**/server/**'],
+                  message: 'Browser code cannot import Node or server modules.',
+                },
+                {
+                  group: ['**/extensions/**', '**/web/**', '**/bin/**'],
+                  message:
+                    'lib/ holds pure helpers that extensions share; it imports none of them.',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['lib/**/*.shared.ts'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  group: ['node:*', 'node:*/**', '**/server/**'],
+                  message: 'Browser code cannot import Node or server modules.',
+                },
+                {
+                  group: ['**/extensions/**', '**/web/**', '**/bin/**'],
+                  message:
+                    'lib/ holds pure helpers that extensions share; it imports none of them.',
+                },
+                {
+                  group: ['**/*.web.ts', '**/*.solid.tsx'],
+                  allowTypeImports: true,
+                  message:
+                    'The server runs a *.shared.ts file too, so it imports no browser module.',
                 },
               ],
             },
@@ -314,7 +401,7 @@ export default defineConfig({
             {
               patterns: [
                 {
-                  group: ['node:*', '**/server/**'],
+                  group: ['node:*', 'node:*/**', '**/server/**'],
                   message: 'Browser code cannot import Node or server modules.',
                 },
                 {

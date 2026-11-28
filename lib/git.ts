@@ -1,6 +1,7 @@
 import { readdir, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { exec } from './exec.ts'
-import { meansNone } from './errors.ts'
+import { meansNone } from './errors.shared.ts'
 
 export type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal }
 
@@ -24,6 +25,16 @@ export const gitWith =
 
 export const git = gitWith(exec)
 export type Git = typeof git
+
+export async function refFiles(cwd: string, gitIn: Git, branch?: string) {
+  const [gitDir, common] = (
+    await gitIn(cwd, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir')
+  ).split('\n')
+  const ref = branch
+    ? `refs/heads/${branch}`
+    : await gitIn(cwd, 'symbolic-ref', '--quiet', 'HEAD').catch(meansNone)
+  return [join(gitDir, 'HEAD'), join(common, 'packed-refs'), ...(ref ? [join(common, ref)] : [])]
+}
 
 export const noRepository = 'Isolation needs a Git repository'
 export const noCommit = 'Isolation needs a first commit'

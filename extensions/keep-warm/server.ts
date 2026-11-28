@@ -41,8 +41,8 @@ import { UserInputEvent } from '../../shared/events.ts'
 import { discoverAgents } from '../../lib/agents.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { compacting, admitCompaction } from '../../lib/compaction.ts'
-import { rebuiltOnOpen } from '../../lib/errors.ts'
-import { conversationIdentity, parseConversationId } from '../../lib/ids.ts'
+import { rebuiltOnOpen } from '../../lib/errors.shared.ts'
+import { conversationIdentity, parseConversationId } from '../../lib/ids.shared.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import { ContextUsageDoc, ConversationsApi } from '../conversations/api.ts'
 import type { ResponseReceipt } from '../conversations/summary.ts'
@@ -57,8 +57,8 @@ import {
   streakAfterPing,
   timeline,
   warmWindowEnd,
-} from './due.ts'
-import type { Situation } from './due.ts'
+} from './due.shared.ts'
+import type { Situation } from './due.shared.ts'
 import { WarmDoc, SetAction, StateAction } from './refs.ts'
 import type { WarmDocState, WarmState, Compaction, Ping } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
@@ -863,12 +863,12 @@ export default function keepWarm(host: ExtensionHost) {
           const doc = await api.snapshot(State, api.conversationId, ctx)
           if (doc?.compaction?.task !== api.taskId) return undefined
           const kept = await api.memo<string>('keep-warm.summary', ctx)
-          if (kept !== undefined) return { summary: kept }
+          if (kept !== undefined) return { kind: 'summary' as const, summary: kept }
           if ((await api.snapshot(LiveDoc, api.conversationId, ctx))?.run) return undefined
           const summary = await summaryFromCache(host, api.conversationId, api.taskId, (fresh) =>
             api.memo('keep-warm.summary', fresh, ctx),
           )
-          return summary === undefined ? undefined : { summary }
+          return summary === undefined ? undefined : { kind: 'summary' as const, summary }
         },
       }),
     ],

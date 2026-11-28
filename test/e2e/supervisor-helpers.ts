@@ -68,9 +68,11 @@ afterEach(async () => {
   for (const home of taken) await removeTemp(home)
 })
 export const copies = new Map<string, string>()
-export async function launch(home: string, args: string[] = []) {
+type Launch = { args?: string[]; prepare?: (root: string) => Promise<void> }
+export async function launch(home: string, { args = [], prepare }: Launch = {}) {
   const ultimateRoot = copies.get(home) ?? (await sourceCopy(home))
   copies.set(home, ultimateRoot)
+  await prepare?.(ultimateRoot)
   model ??= await scriptedModel(answer)
   // Pi locks files in its agent directory and waits 30 s before taking over a lock left by a SIGKILLed core, as long as
   // fixture() waits for a boot: each home gets its own copy, so one test's killed core cannot stall the next test's.
@@ -102,10 +104,10 @@ export async function launch(home: string, args: string[] = []) {
   })
   return { child, ultimateRoot, output: () => output }
 }
-export async function fixture(args: string[] = []) {
+export async function fixture(options: Launch = {}) {
   const home = await temp('ultimate-supervisor-')
   homes.push(home)
-  const running = await launch(home, args)
+  const running = await launch(home, options)
   // The local URL, not a reachable remote origin, which the core logs as `Ultimate: <origin> (remote)`.
   const local = /Ultimate: (http:\/\/\S+)(?! \(remote\))(?!\S)/
   await until(() => local.test(running.output()))
