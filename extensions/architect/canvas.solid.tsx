@@ -189,7 +189,7 @@ export function Canvas(props: {
         <Show when={svg()} fallback={<div class="h-48 animate-pulse rounded-md bg-muted/40" />}>
           {(markup) => (
             <Zoomable
-              expandedClass={proposedStyle}
+              expandedClass={cn(proposedStyle, '[&_[data-architect-hit]]:hidden')}
               name={`architecture diagram ${props.svgId.replace(/^architect-/, '')}`}
               svg={root()}
               title={props.diagram.title}

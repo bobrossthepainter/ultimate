@@ -18,7 +18,7 @@ const agent = createAgent()
 function wideSvg() {
   const host = document.createElement('div')
   host.innerHTML =
-    '<svg id="wide" viewBox="0 0 2000 100" width="2000"><style>#wide .node{fill:red}</style><defs><marker id="arrow"/></defs><rect id="wide-node" width="10" height="10"/><path marker-end="url(#arrow)"/><text>#arrow</text></svg>'
+    '<svg id="wide" viewBox="0 0 2000 100" width="2000" aria-labelledby="outside wide-node"><style>#wide .node{fill:red}</style><defs><marker id="arrow"/></defs><rect id="wide-node" width="10" height="10"/><path marker-end="url(#arrow)"/><text>#arrow</text></svg>'
   return host.firstElementChild as SVGSVGElement
 }
 
@@ -57,12 +57,13 @@ it('zooms by step from fit, back to fit, and opens a full view with its own zoom
 
   await press('Open diagram 7 in full view')
   const copy = document.querySelector('[data-mermaid-zoom="the full view"] svg')!
-  expect(copy.id).toBe('wide-full')
-  expect(copy.querySelector('rect')!.id).toBe('wide-node-full')
-  expect(copy.querySelector('marker')!.id).toBe('arrow-full')
-  expect(copy.querySelector('path')!.getAttribute('marker-end')).toBe('url(#arrow-full)')
-  expect(copy.querySelector('style')!.textContent).toBe('#wide-full .node{fill:red}')
+  expect(copy.id).toBe('full-wide')
+  expect(copy.querySelector('rect')!.id).toBe('full-wide-node')
+  expect(copy.querySelector('marker')!.id).toBe('full-arrow')
+  expect(copy.querySelector('path')!.getAttribute('marker-end')).toBe('url(#full-arrow)')
+  expect(copy.querySelector('style')!.textContent).toBe('#full-wide .node{fill:red}')
   expect(copy.querySelector('text')!.textContent).toBe('#arrow')
+  expect(copy.getAttribute('aria-labelledby')).toBe('outside full-wide-node')
   expect(svg.querySelector('marker')!.id).toBe('arrow')
   await press('Zoom in on the full view')
   expect(percent('the full view')).toBe('125%')

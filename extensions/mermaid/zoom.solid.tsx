@@ -9,7 +9,7 @@ const smallest = 0.25
 const largest = 4
 const step = 1.25
 
-export const fillsZoom = '[&_svg]:block [&_svg]:h-auto [&_svg]:w-full [&_svg]:!max-w-none'
+export const fillsZoom = '[&>svg]:block [&>svg]:h-auto [&>svg]:w-full [&>svg]:!max-w-none'
 
 type Size = { width: number; height: number }
 type Point = { x: number; y: number }
@@ -86,13 +86,18 @@ function withOwnIds(svg: SVGSVGElement) {
   for (const element of [copy, ...copy.querySelectorAll('[id]')]) {
     if (!element.id) continue
     ids.add(element.id)
-    element.id = `${element.id}-full`
+    element.id = `full-${element.id}`
   }
   const rename = (text: string) =>
-    text.replace(/#([\w-]+)/g, (match, id: string) => (ids.has(id) ? `#${id}-full` : match))
+    text.replace(/#([\w-]+)/g, (match, id: string) => (ids.has(id) ? `#full-${id}` : match))
   for (const element of [copy, ...copy.querySelectorAll('*')]) {
     for (const attribute of element.attributes)
-      if (attribute.value.includes('#')) attribute.value = rename(attribute.value)
+      if (attribute.name === 'aria-labelledby' || attribute.name === 'aria-describedby')
+        attribute.value = attribute.value
+          .split(/\s+/)
+          .map((id) => (ids.has(id) ? `full-${id}` : id))
+          .join(' ')
+      else if (attribute.value.includes('#')) attribute.value = rename(attribute.value)
   }
   for (const style of copy.querySelectorAll('style'))
     style.textContent = rename(style.textContent ?? '')
@@ -227,6 +232,10 @@ function ZoomFrame(props: {
     })
     box.addEventListener('pointermove', (event) => {
       if (!pan) return
+      if ((event.buttons & 1) === 0) {
+        release()
+        return
+      }
       const dx = event.clientX - pan.x
       const dy = event.clientY - pan.y
       if (!pan.moved && Math.hypot(dx, dy) < 4) return
