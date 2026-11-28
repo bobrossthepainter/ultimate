@@ -3,6 +3,7 @@ import { createEffect, createSignal, onSettled, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
 import { cn, errorMessage } from '@/sdk/solid'
 import type { CodeBlockRenderer } from '@/sdk/solid'
+import { fillsZoom, Zoomable } from './zoom.solid.tsx'
 
 let next = 0
 const theme = () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light')
@@ -18,8 +19,10 @@ function useTheme() {
 }
 
 export const Diagram: CodeBlockRenderer = (props) => {
-  const id = `mermaid-${next++}`
+  const number = ++next
+  const id = `mermaid-${number}`
   const current = useTheme()
+  const [root, setRoot] = createSignal<SVGSVGElement>()
   const [result, setResult] = createSignal<{ svg?: string; error?: string }>()
   const [source, setSource] = createSignal(false)
   createEffect(
@@ -66,27 +69,45 @@ export const Diagram: CodeBlockRenderer = (props) => {
         }
       >
         {(drawn) => (
-          <div class="group relative">
-            <div class="w-full rounded-md border bg-terminal p-3">
-              <Svg markup={drawn()} />
-            </div>
-            <Toggle class="right-1" onClick={() => setSource(true)} source={false} />
-          </div>
+          <Zoomable
+            actions={
+              <Button
+                aria-label={`Show source of diagram ${number}`}
+                class="text-muted-foreground"
+                onClick={() => setSource(true)}
+                size="icon-xs"
+                title="Show source"
+                type="button"
+                variant="ghost"
+              >
+                <Code />
+              </Button>
+            }
+            class="w-full rounded-md border bg-terminal"
+            name={`diagram ${number}`}
+            scroller="max-h-[75vh] p-3"
+            svg={root()}
+            title="Diagram"
+          >
+            <Svg markup={drawn()} onRoot={setRoot} />
+          </Zoomable>
         )}
       </Show>
     </Show>
   )
 }
 
-function Svg(props: { markup: string }) {
+function Svg(props: { markup: string; onRoot: (root: SVGSVGElement | undefined) => void }) {
   let box: HTMLDivElement | undefined
   createEffect(
     () => props.markup,
     (markup) => {
-      if (box) box.innerHTML = markup
+      if (!box) return
+      box.innerHTML = markup
+      props.onRoot(box.querySelector('svg') ?? undefined)
     },
   )
-  return <div ref={box} class="flex justify-center [&_svg]:h-auto [&_svg]:max-w-full" />
+  return <div ref={box} class={fillsZoom} />
 }
 
 function Toggle(props: { class: string; onClick: () => void; source: boolean }) {

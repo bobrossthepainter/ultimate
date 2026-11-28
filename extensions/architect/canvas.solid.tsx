@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button.solid.tsx'
 import { Form } from '@/components/ui/form.solid.tsx'
 import { Textarea } from '@/components/ui/input.solid.tsx'
 import { cn, errorMessage, useStore } from '@/sdk/solid'
-import { draw, token } from '../mermaid/ui.solid.tsx'
+import { draw, fillsZoom, token, Zoomable } from '../mermaid/ui.solid.tsx'
 import { limits } from './drafts.solid.tsx'
 import type { Draft } from './drafts.solid.tsx'
 import { partAt, partElements, withChangeClasses } from './parts.solid.tsx'
@@ -128,7 +128,6 @@ export function Canvas(props: {
   const [markers, setMarkers] = createSignal<Marker[]>([])
   const [root, setRoot] = createSignal<SVGSVGElement>()
   let frame: HTMLDivElement | undefined
-  const fit = () => props.fit ?? true
   const pickable = () => props.onPick !== undefined
   const request = createMemo(() => ({
     svgId: props.svgId,
@@ -188,48 +187,50 @@ export function Canvas(props: {
     <Show
       when={drawn()?.error}
       fallback={
-        <div class="relative min-h-0 min-w-0" ref={frame}>
-          <Show when={svg()} fallback={<div class="h-48 animate-pulse rounded-md bg-muted/40" />}>
-            {(markup) => (
-              <Svg
-                class={cn(
-                  '[&_svg]:h-auto',
-                  fit() ? 'flex justify-center [&_svg]:max-w-full' : 'w-max [&_svg]:!max-w-[40rem]',
-                  proposedStyle,
-                  pickable() && interactive,
-                )}
-                id={props.diagram.id}
-                markup={markup()}
-                onClick={pick}
-                onRoot={setRoot}
-              />
-            )}
-          </Show>
-          <Show when={svg()}>
-            <For each={markers()} keyed={(marker) => `${marker.key}:${marker.link}`}>
-              {(marker) => (
-                <span
-                  class={cn(
-                    'pointer-events-none absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full shadow-sm',
-                    marker().chat
-                      ? 'border border-brand bg-background text-brand'
-                      : 'bg-brand text-background',
-                    marker().link && 'ring-2 ring-brand/40 ring-offset-1 ring-offset-background',
+        <Show when={svg()} fallback={<div class="h-48 animate-pulse rounded-md bg-muted/40" />}>
+          {(markup) => (
+            <Zoomable
+              expandedClass={proposedStyle}
+              initial={props.fit === false ? 1 : 'fit'}
+              name={`architecture diagram ${props.svgId.replace(/^architect-/, '')}`}
+              svg={root()}
+              title={props.diagram.title}
+            >
+              <div class="relative" ref={frame}>
+                <Svg
+                  class={cn(fillsZoom, proposedStyle, pickable() && interactive)}
+                  id={props.diagram.id}
+                  markup={markup()}
+                  onClick={pick}
+                  onRoot={setRoot}
+                />
+                <For each={markers()} keyed={(marker) => `${marker.key}:${marker.link}`}>
+                  {(marker) => (
+                    <span
+                      class={cn(
+                        'pointer-events-none absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full shadow-sm',
+                        marker().chat
+                          ? 'border border-brand bg-background text-brand'
+                          : 'bg-brand text-background',
+                        marker().link &&
+                          'ring-2 ring-brand/40 ring-offset-1 ring-offset-background',
+                      )}
+                      data-architect-marker={marker().key}
+                      data-architect-marker-chat={marker().chat || undefined}
+                      style={{ left: `${marker().x}px`, top: `${marker().y}px` }}
+                    >
+                      {marker().chat ? (
+                        <MessagesSquareIcon class="size-2.5" />
+                      ) : (
+                        <MessageSquareIcon class="size-2.5" />
+                      )}
+                    </span>
                   )}
-                  data-architect-marker={marker().key}
-                  data-architect-marker-chat={marker().chat || undefined}
-                  style={{ left: `${marker().x}px`, top: `${marker().y}px` }}
-                >
-                  {marker().chat ? (
-                    <MessagesSquareIcon class="size-2.5" />
-                  ) : (
-                    <MessageSquareIcon class="size-2.5" />
-                  )}
-                </span>
-              )}
-            </For>
-          </Show>
-        </div>
+                </For>
+              </div>
+            </Zoomable>
+          )}
+        </Show>
       }
     >
       {(error) => (
