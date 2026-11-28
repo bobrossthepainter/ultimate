@@ -14,6 +14,7 @@ export const fillsZoom = '[&_svg]:block [&_svg]:h-auto [&_svg]:w-full [&_svg]:!m
 type Size = { width: number; height: number }
 type Point = { x: number; y: number }
 type Zoom = number | 'fit'
+type Pan = Point & { left: number; top: number; moved: boolean }
 
 function sizeOf(svg: SVGSVGElement): Size | undefined {
   const [, , width = 0, height = 0] = (svg.getAttribute('viewBox') ?? '')
@@ -22,7 +23,13 @@ function sizeOf(svg: SVGSVGElement): Size | undefined {
   return width > 0 && height > 0 ? { width, height } : undefined
 }
 
-const clamp = (scale: number) => Math.min(largest, Math.max(smallest, scale))
+function scrollParent(element: HTMLElement): Element {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const overflow = getComputedStyle(parent).overflowY
+    if (overflow === 'auto' || overflow === 'scroll') return parent
+  }
+  return document.scrollingElement ?? document.documentElement
+}
 
 export function Zoomable(props: {
   name: string
@@ -31,7 +38,6 @@ export function Zoomable(props: {
   class?: string
   scroller?: string
   expandedClass?: string
-  initial?: Zoom
   actions?: JSX.Element
   children: JSX.Element
 }) {
@@ -42,7 +48,6 @@ export function Zoomable(props: {
       <ZoomFrame
         actions={props.actions}
         class={props.class}
-        initial={props.initial}
         name={props.name}
         onExpand={() => setOpen(true)}
         scroller={props.scroller}
@@ -69,7 +74,8 @@ function Copy(props: { svg: SVGSVGElement | undefined; class: string }) {
   createEffect(
     () => props.svg,
     (svg) => {
-      if (host && svg) host.replaceChildren(svg.cloneNode(true))
+      if (host && svg)
+        host.innerHTML = svg.id ? svg.outerHTML.replaceAll(svg.id, `${svg.id}-full`) : svg.outerHTML
     },
   )
   return <div class={props.class} data-agent-hidden ref={host} />
@@ -79,15 +85,13 @@ function ZoomFrame(props: {
   name: string
   size: Size | undefined
   fill?: boolean
-  initial?: Zoom
   class?: string
   scroller?: string
   actions?: JSX.Element
   onExpand?: () => void
   children: JSX.Element
 }) {
-  const [chosen, setZoom] = createSignal<Zoom>()
-  const zoom = () => chosen() ?? props.initial ?? 'fit'
+  const [zoom, setZoom] = createSignal<Zoom>('fit')
   const [room, setRoom] = createSignal<Size>()
   const [panning, setPanning] = createSignal(false)
   let scroller: HTMLDivElement | undefined
@@ -103,25 +107,31 @@ function ZoomFrame(props: {
     const current = zoom()
     return current === 'fit' ? fitted() : current
   }
+  const lowest = () => Math.min(smallest, fitted())
+  const vertical = (box: HTMLElement) => (props.fill ? box : scrollParent(box))
   const zoomTo = (next: Zoom, at?: Point) => {
     const box = scroller
     const inner = content
-    const target = next === 'fit' ? next : clamp(next)
+    const target = next === 'fit' ? next : Math.min(largest, Math.max(lowest(), next))
     if (!box || !inner) {
       setZoom(target)
       return
     }
     const before = scale()
-    const rect = box.getBoundingClientRect()
-    const x = at ? at.x - rect.left : box.clientWidth / 2
-    const y = at ? at.y - rect.top : box.clientHeight / 2
-    const left = (box.scrollLeft + x - inner.offsetLeft) / before
-    const top = (box.scrollTop + y - inner.offsetTop) / before
+    const view = box.getBoundingClientRect()
+    const point = at ?? {
+      x: (view.left + view.right) / 2,
+      y: (Math.max(view.top, 0) + Math.min(view.bottom, window.innerHeight)) / 2,
+    }
+    const start = inner.getBoundingClientRect()
+    const x = (point.x - start.left) / before
+    const y = (point.y - start.top) / before
     setZoom(target)
     flush()
     const after = scale()
-    box.scrollLeft = left * after + inner.offsetLeft - x
-    box.scrollTop = top * after + inner.offsetTop - y
+    const end = inner.getBoundingClientRect()
+    box.scrollLeft += end.left + x * after - point.x
+    vertical(box).scrollTop += end.top + y * after - point.y
   }
   onSettled(() => {
     const box = scroller
@@ -133,7 +143,7 @@ function ZoomFrame(props: {
     return () => observer.disconnect()
   })
   const gestures = (box: HTMLDivElement) => {
-    let pan: (Point & { left: number; top: number; moved: boolean }) | undefined
+    let pan: (Pan & { owner: Element }) | undefined
     let pinch: { distance: number; scale: number } | undefined
     let dragged = false
     const spread = (touches: TouchList) => {
@@ -185,12 +195,14 @@ function ZoomFrame(props: {
     box.addEventListener('pointerdown', (event) => {
       dragged = false
       if (event.pointerType !== 'mouse' || event.button !== 0) return
+      const owner = vertical(box)
       if (box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight)
         pan = {
           x: event.clientX,
           y: event.clientY,
           left: box.scrollLeft,
-          top: box.scrollTop,
+          top: owner.scrollTop,
+          owner,
           moved: false,
         }
     })
@@ -205,7 +217,7 @@ function ZoomFrame(props: {
         setPanning(true)
       }
       box.scrollLeft = pan.left - dx
-      box.scrollTop = pan.top - dy
+      pan.owner.scrollTop = pan.top - dy
     })
     box.addEventListener('pointerup', release)
     box.addEventListener('pointercancel', release)
@@ -224,7 +236,8 @@ function ZoomFrame(props: {
     <div class={cn('group/zoom relative flex min-w-0 flex-col', props.class)}>
       <div
         class={cn(
-          'relative flex min-h-0 flex-1 touch-pan-x touch-pan-y overflow-auto overscroll-x-contain',
+          'relative flex min-h-0 flex-1 touch-pan-x touch-pan-y overscroll-x-contain',
+          props.fill ? 'overflow-auto' : 'overflow-x-auto overflow-y-hidden',
           panning() && 'cursor-grabbing select-none',
           props.scroller,
           !props.fill && 'pointer-coarse:pt-9',
@@ -252,7 +265,7 @@ function ZoomFrame(props: {
         )}
       >
         <Tool
-          disabled={scale() <= smallest}
+          disabled={scale() <= lowest()}
           label={`Zoom out of ${props.name}`}
           onClick={() => zoomTo(scale() / step)}
           title="Zoom out"

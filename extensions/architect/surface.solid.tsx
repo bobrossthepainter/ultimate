@@ -977,13 +977,7 @@ function VersionBody(props: { diagram: Accessor<ArchitectureDiagram>; own: Versi
               when={shown()}
               fallback={
                 <Show when={props.own.compare}>
-                  {(compared) => (
-                    <Compared
-                      diagram={other()}
-                      fit={!props.own.phone}
-                      version={compared().version}
-                    />
-                  )}
+                  {(compared) => <Compared diagram={other()} version={compared().version} />}
                 </Show>
               }
             >
@@ -1002,7 +996,6 @@ function VersionBody(props: { diagram: Accessor<ArchitectureDiagram>; own: Versi
                   <Canvas
                     diagram={current()}
                     drafts={drafts().comments.filter((draft) => draft.diagram === current().id)}
-                    fit={!props.own.phone}
                     marked={mark() && props.own.view.diagram === current().id ? mark() : undefined}
                     onPick={(part, at) => pickAt(part, at, current().id)}
                     svgId={`architect-${current().id}-v${props.own.version.version}`}
@@ -1085,7 +1078,7 @@ function VersionBody(props: { diagram: Accessor<ArchitectureDiagram>; own: Versi
   )
 }
 
-function Compared(props: { diagram?: ArchitectureDiagram; version: number; fit?: boolean }) {
+function Compared(props: { diagram?: ArchitectureDiagram; version: number }) {
   return (
     <Show
       when={props.diagram}
@@ -1100,7 +1093,6 @@ function Compared(props: { diagram?: ArchitectureDiagram; version: number; fit?:
           <DiagramTitle diagram={diagram()} version={props.version} />
           <Canvas
             diagram={diagram()}
-            fit={props.fit ?? true}
             svgId={`architect-${diagram().id}-v${props.version}-compare`}
           />
         </div>

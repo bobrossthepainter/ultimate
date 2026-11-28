@@ -121,7 +121,6 @@ export function Canvas(props: {
   drafts?: Draft[]
   marked?: Pick<Part, 'kind' | 'part'>
   onPick?: (part: Part, at: { x: number; y: number }) => void
-  fit?: boolean
 }) {
   const theme = useStore((state) => state.ui.theme)
   const [result, setResult] = createSignal<Drawn>()
@@ -191,7 +190,6 @@ export function Canvas(props: {
           {(markup) => (
             <Zoomable
               expandedClass={proposedStyle}
-              initial={props.fit === false ? 1 : 'fit'}
               name={`architecture diagram ${props.svgId.replace(/^architect-/, '')}`}
               svg={root()}
               title={props.diagram.title}

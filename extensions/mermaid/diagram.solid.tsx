@@ -1,7 +1,7 @@
 import { Code, Workflow } from '@lucide/solid'
 import { createEffect, createSignal, onSettled, Show } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
-import { cn, errorMessage } from '@/sdk/solid'
+import { errorMessage } from '@/sdk/solid'
 import type { CodeBlockRenderer } from '@/sdk/solid'
 import { fillsZoom, Zoomable } from './zoom.solid.tsx'
 
@@ -63,7 +63,16 @@ export const Diagram: CodeBlockRenderer = (props) => {
           <div class="group relative">
             {props.core}
             <Show when={!props.incomplete && result()?.svg}>
-              <Toggle class="right-9" onClick={() => setSource(false)} source />
+              <Button
+                aria-label={`Show diagram ${number}`}
+                class="absolute top-1 right-9 size-7 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => setSource(false)}
+                size="icon"
+                title="Show diagram"
+                variant="ghost"
+              >
+                <Workflow class="size-3.5" />
+              </Button>
             </Show>
           </div>
         }
@@ -85,7 +94,7 @@ export const Diagram: CodeBlockRenderer = (props) => {
             }
             class="w-full rounded-md border bg-terminal"
             name={`diagram ${number}`}
-            scroller="max-h-[75vh] p-3"
+            scroller="p-3"
             svg={root()}
             title="Diagram"
           >
@@ -108,25 +117,4 @@ function Svg(props: { markup: string; onRoot: (root: SVGSVGElement | undefined) 
     },
   )
   return <div ref={box} class={fillsZoom} />
-}
-
-function Toggle(props: { class: string; onClick: () => void; source: boolean }) {
-  const label = () => (props.source ? 'Show diagram' : 'Show source')
-  return (
-    <Button
-      aria-label={label()}
-      class={cn(
-        'absolute top-1 size-7 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-        props.class,
-      )}
-      onClick={() => props.onClick()}
-      size="icon"
-      title={label()}
-      variant="ghost"
-    >
-      <Show when={props.source} fallback={<Code class="size-3.5" />}>
-        <Workflow class="size-3.5" />
-      </Show>
-    </Button>
-  )
 }

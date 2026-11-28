@@ -1,15 +1,24 @@
 import { createAgent } from '@ui-sdk/solid/agent'
 import { flush } from 'solid-js'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
+import { Diagram } from '../../diagram.solid.tsx'
 import { Zoomable } from '../../zoom.solid.tsx'
+
+vi.mock('mermaid', () => ({
+  default: {
+    initialize: () => undefined,
+    render: async (id: string) => ({ svg: `<svg id="${id}" viewBox="0 0 400 100"></svg>` }),
+  },
+}))
 
 const agent = createAgent()
 
 function wideSvg() {
   const host = document.createElement('div')
-  host.innerHTML = '<svg viewBox="0 0 2000 100" width="2000"><rect width="10" height="10"/></svg>'
+  host.innerHTML =
+    '<svg id="wide" viewBox="0 0 2000 100" width="2000"><rect id="wide-node" width="10" height="10"/></svg>'
   return host.firstElementChild as SVGSVGElement
 }
 
@@ -47,11 +56,31 @@ it('zooms by step from fit, back to fit, and opens a full view with its own zoom
   expect(percent('diagram 7')).toBe('100%')
 
   await press('Open diagram 7 in full view')
-  const copy = document.querySelector('[data-mermaid-zoom="the full view"] svg')
-  expect(copy).not.toBeNull()
-  expect(copy).not.toBe(svg)
+  const copy = document.querySelector('[data-mermaid-zoom="the full view"] svg')!
+  expect(copy.id).toBe('wide-full')
+  expect(copy.querySelector('rect')!.id).toBe('wide-full-node')
   await press('Zoom in on the full view')
   expect(percent('the full view')).toBe('125%')
   expect(percent('diagram 7')).toBe('100%')
+  await expectDistinctAgentNames(agent)
+})
+
+it('names each diagram source toggle apart', async () => {
+  renderSolid(() => (
+    <>
+      <Diagram code="flowchart LR\n A --> B" core={<pre />} incomplete={false} language="mermaid" />
+      <Diagram code="flowchart LR\n C --> D" core={<pre />} incomplete={false} language="mermaid" />
+    </>
+  ))
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll('[data-mermaid-zoom] svg')).toHaveLength(2),
+  )
+  const sources = agent
+    .snapshot()
+    .filter((entry) => !entry.offPage && entry.label?.startsWith('Show source of diagram'))
+  expect(sources).toHaveLength(2)
+  for (const { ref } of sources)
+    expect((await agent.act({ steps: [{ ref, action: 'press' }] })).ok).toBe(true)
+  flush()
   await expectDistinctAgentNames(agent)
 })
