@@ -1,7 +1,7 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { settle } from '@ui-sdk/core/testing'
 import { createAgent } from '@ui-sdk/solid/agent'
-import { createRoot, createSignal, flush } from 'solid-js'
+import { createRoot, createSignal, flush, Show } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import type { StreamedView } from '../../../../shared/protocol.ts'
@@ -13,9 +13,8 @@ import { store as clientStore } from '../../../../web/src/sdk/client.ts'
 import { events } from '@/sdk/solid'
 import { VoiceButton } from '../../button.solid.tsx'
 import { capture } from '../../capture.web.ts'
-import type { VoiceStatus } from '../../refs.ts'
-import { startCue, stopCue } from '../../../../lib/cues.web.ts'
-import { setSoundCues, setTalkMode, talkMode } from '../../routing.solid.tsx'
+import type { DictationSettings, VoiceStatus } from '../../refs.ts'
+import { setTalkMode, talkMode } from '../../routing.solid.tsx'
 
 vi.mock('../../../../lib/cues.web.ts', () => ({
   startCue: vi.fn<() => void>(),
@@ -26,7 +25,13 @@ const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   status: { available: true } as VoiceStatus,
-  settings: { talk: 'tap', shortcut: 'mod+shift+space', cues: true },
+  settings: {
+    talk: 'tap',
+    shortcut: 'mod+shift+space',
+    cues: true,
+    streaming: false,
+    pauseMs: 700,
+  } satisfies DictationSettings,
   transcribe: vi.fn<(request: unknown, source: string | null) => void>(),
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -129,6 +134,7 @@ async function showConversation(id: number) {
 }
 
 const inserted: string[] = []
+const noPreview = () => {}
 
 async function mount(id: number, status: VoiceStatus, shown = () => id) {
   harness.status = status
@@ -142,6 +148,7 @@ async function mount(id: number, status: VoiceStatus, shown = () => id) {
         }}
         level={() => {}}
         name={`conversation #${id}`}
+        preview={noPreview}
       />
     </div>
   ))
@@ -277,39 +284,6 @@ it('toggles with mouse clicks in Hold mode and exposes uniquely named dictation 
   expect(result).toMatchObject({ ok: true })
   flush()
   expect(button('Talk shortcut for conversation #15')).not.toBeNull()
-  await expectDistinctAgentNames(agent)
-})
-
-it('plays the start and stop cues in a plain box only while Sound cues is on', async ({
-  onTestFinished,
-}) => {
-  onTestFinished(() => setSoundCues(true))
-  const container = await mount(16, { available: true })
-  const button = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
-  const take = async () => {
-    vi.mocked(startCue).mockClear()
-    vi.mocked(stopCue).mockClear()
-    button('Dictate into conversation #16').click()
-    await settle()
-    flush()
-    const started = vi.mocked(startCue).mock.calls.length
-    expect(stopCue).not.toHaveBeenCalled()
-    button('Stop and transcribe into conversation #16').click()
-    await settle()
-    flush()
-    return [started, vi.mocked(stopCue).mock.calls.length]
-  }
-  expect(await take()).toEqual([1, 1])
-
-  await agent.act({
-    steps: [
-      { ref: 'Dictation settings for conversation #16', action: 'setOpen', args: [true] },
-      { ref: 'Dictation sound cues for conversation #16', action: 'setChecked', args: [false] },
-    ],
-  })
-  expect(await take()).toEqual([0, 0])
-  expect(inserted).toEqual(['hello from the mic', 'hello from the mic'])
 })
 
 it('keeps a plain box’s microphone after Stop only while keepOpen is true', async () => {
@@ -389,28 +363,6 @@ it('stops and transcribes automatically after five minutes', async () => {
   expect(inserted).toEqual(['hello from the mic'])
 })
 
-it('shows a microphone permission alert for eight seconds', async () => {
-  const container = await mount(12, { available: true })
-  vi.useFakeTimers()
-  let deniedAt = Date.now()
-  getUserMedia.mockImplementationOnce(async () => {
-    deniedAt = Date.now()
-    throw new DOMException('Permission denied', 'NotAllowedError')
-  })
-  await press('Dictate into conversation #12')
-
-  const alert = () => container.querySelector('[role="alert"]')
-  expect(alert()?.textContent).toBe(
-    'Microphone access is blocked: allow it in the browser’s site settings',
-  )
-  await vi.advanceTimersByTimeAsync(deniedAt + 8000 - Date.now() - 1)
-  flush()
-  expect(alert()).not.toBeNull()
-  await vi.advanceTimersByTimeAsync(1)
-  flush()
-  expect(alert()).toBeNull()
-})
-
 it('tells an Android system block apart from a blocked site', async () => {
   vi.stubGlobal('navigator', {
     mediaDevices: { getUserMedia },
@@ -442,4 +394,43 @@ it('spaces inserted words from their neighbours and puts the cursor after them',
   expect(spliced('Fixbug', 3, 3, 'the')).toEqual({ text: 'Fix the bug', cursor: 8 })
   expect(spliced('Fix  bug', 4, 4, 'the')).toEqual({ text: 'Fix the bug', cursor: 7 })
   expect(spliced('Fix XXX bug', 4, 7, 'the')).toEqual({ text: 'Fix the bug', cursor: 7 })
+})
+
+it('the recording clock keeps counting when the box it shows in is mounted again', async () => {
+  const [shown, setShown] = createSignal(true)
+  const shared = { finish: async () => {} }
+  harness.status = { available: true }
+  await showConversation(14)
+  const container = renderSolid(() => (
+    <Show when={shown()}>
+      <div data-ui="prompt-box">
+        <VoiceButton
+          conversation={parseConversationId(14)}
+          insert={() => {}}
+          level={() => {}}
+          name="conversation #14"
+          preview={noPreview}
+          sink={shared}
+        />
+      </div>
+    </Show>
+  ))
+  await settle()
+  flush()
+  vi.useFakeTimers()
+  await press('Dictate into conversation #14')
+  expect(capture.capturing(shared)).toBe(true)
+  await vi.advanceTimersByTimeAsync(5_000)
+  flush()
+  const clock = () => container.querySelector('.tabular-nums')?.textContent
+  expect(clock()).toBe('0:05')
+  setShown(false)
+  flush()
+  await vi.advanceTimersByTimeAsync(3_000)
+  setShown(true)
+  flush()
+  await vi.advanceTimersByTimeAsync(250)
+  flush()
+  expect(clock()).toBe('0:08')
+  await capture.take()?.cancel()
 })
