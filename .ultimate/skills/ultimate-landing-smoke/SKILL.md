@@ -1,41 +1,30 @@
 ---
 name: ultimate-landing-smoke
-description: 'Check the running Ultimate host after a landing card arrives, before reporting the landing as live: the clone is on the landed sha and clean, the host restarted when the card says `needs restart` and is healthy afterwards, and one read proves the landed behaviour. Use after every landing on this repository, by @ultimate or any agent reporting one.'
+description: 'Check the running Ultimate host after a landing card arrives, before reporting the landing as live: the clone is on the landed sha and clean, the host restarted when the card says `restarts the host` and is healthy afterwards, and one read proves the landed behaviour. Use after every landing on this repository, by @ultimate or any agent reporting one.'
 ---
 
 # Smoke-check a landing
 
-The landing card is one line, `#<id> <title> landed as <sha> on main · pushed · needs restart`, then its divergence. It
+The landing card is one line, `#<id> <title> landed as <sha> on main · pushed · restarts the host`, then its divergence. It
 says what was merged; it does not prove the host runs it. Read it back, then report only what you
 read back: the sha, the errors, the models, the proof.
 
 ## Steps
 
 1. **Clone:** the host clone is on the card's sha and clean (`git log --oneline -1`, `git status --short`).
-2. **Restart:** only a card with `needs restart` needs one, and @ultimate calls the `restart` tool for it as its
-   prompt says; everything else reloads on its own. Another agent reports a missing restart rather than restarting.
-   Before restarting, list running previews and busy branches: a restart stops
-   every preview. Tell each preview's owner (`note` its `conversationId`) before calling `restart`.
-3. **Backup, when Pi Durable or Chord changed version** (`git diff <before>..<sha> -- package.json | rg
-   'pi-durable|chord'`): before the restart migrates storage, copy the project's database and check the copy. Read
-   its path from `ultimate.system()` (`persistence.path`); `<version>` is the new one:
-
-   ```bash
-   D=~/.ultimate/backups/pre-<version>-$(date +%Y%m%d-%H%M%S) && mkdir -p $D && node -e "const {DatabaseSync} = require('node:sqlite'); const [from, to] = process.argv.slice(1); new DatabaseSync(from, {readOnly: true}).exec(\`VACUUM INTO '\${to}'\`); console.log(new DatabaseSync(to, {readOnly: true}).prepare('pragma integrity_check').get())" <state.sqlite> $D/state.sqlite
-   ```
-
-   Restart only when it prints `integrity_check: 'ok'`.
-
-4. **`bin/` changed:** the supervisor runs the old code until the user restarts it (`pnpm start`); `restart` does
+2. **Restart:** a card with `restarts the host` restarts it by itself after the landing's `pnpm install`;
+   everything else reloads on its own. Check the generation went up; report a missing restart. Each swapped-in core
+   backs up the database first (`<home>/backups/pre-swap-*.sqlite`, `docs/running.md`).
+3. **`bin/` changed:** the supervisor runs the old code until the user restarts it (`pnpm start`); a core restart does
    not apply it. Tell the user, separately from any core restart.
-5. **Health, after any restart:** the build generation went up and left no facet out, no extension has a load
+4. **Health, after any restart:** the build generation went up and left no facet out, no extension has a load
    error, Claude Code is logged in with its models, and your own model in `pi.agent` is the one you expect.
-6. **Feature proof:** one read that shows the landed behaviour itself: the file on main, a document, an action's
+5. **Feature proof:** one read that shows the landed behaviour itself: the file on main, a document, an action's
    result, the served bundle, a screenshot. Never the card's word alone.
 
 ## One snippet
 
-Run it in codemode; it returns steps 1, 2 and 5 as one small object. Add the feature proof by hand.
+Run it in codemode; it returns steps 1 and 4 as one small object. Add the feature proof by hand.
 
 ```js
 const sh = async (command) => {

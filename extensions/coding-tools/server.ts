@@ -1,6 +1,7 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import type { Context } from '@earendil-works/chord/context'
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'
@@ -53,6 +54,41 @@ import {
 } from './background.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { inProcess } from '../../lib/errors.shared.ts'
+import { getOrThrow } from '@earendil-works/pi-durable/env'
+import { bashRefusal, readRefusal } from './refusals.ts'
+
+const homesOf = (userHome: string) => [...new Set([userHome, homedir()])]
+
+function refusingSecretReads(read: ReturnType<typeof createReadTool>, userHome: string) {
+  return defineTool({
+    ...read,
+    async execute(args, api, context) {
+      if (!api.env) throw new Error('No execution environment is configured')
+      const opened = getOrThrow(await api.env.absolutePath(args.path.replace(/^@/, ''), context))
+      const refused = readRefusal(opened, homesOf(userHome))
+      if (refused) throw new Error(refused)
+      return read.execute(args, api, context)
+    },
+  })
+}
+
+function withRetryAdvice(edit: ReturnType<typeof createEditTool>) {
+  return defineTool({
+    ...edit,
+    async execute(args, api, context) {
+      try {
+        return await edit.execute(args, api, context)
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Could not find'))
+          throw new Error(
+            `${error.message} Read that region of the file again and copy oldText from it before retrying.`,
+            { cause: error },
+          )
+        throw error
+      }
+    },
+  })
+}
 
 function defaultBashTimeout() {
   const seconds = Number(process.env.ULTIMATE_BASH_TIMEOUT ?? 600)
@@ -260,7 +296,7 @@ async function madeCommits(git: Git, path: string, conversation: ConversationId)
 export default function codingTools(
   host: Pick<
     ExtensionHost,
-    'emit' | 'harness' | 'home' | 'images' | 'need' | 'notice' | 'onOpen' | 'react'
+    'emit' | 'harness' | 'home' | 'userHome' | 'images' | 'need' | 'notice' | 'onOpen' | 'react'
   >,
 ) {
   const exec = host.need(Exec)
@@ -356,6 +392,12 @@ export default function codingTools(
     ...shell,
     parameters,
     async execute({ interruptible, background, ...args }, api, context) {
+      const refused = bashRefusal(
+        args.command,
+        { interruptible, background },
+        homesOf(host.userHome),
+      )
+      if (refused) throw new Error(refused)
       if (background) {
         if (!api.env) throw new Error('No execution environment is configured')
         const { pgid, log, started, stop, exited } = await startBackground(
@@ -394,7 +436,7 @@ export default function codingTools(
               host.notice(`Reporting the end of background group ${pgid}: ${String(error)}`),
             ),
         )
-        const output = `Started in the background as process group ${pgid}.\nOutput: ${log}\nStop it with: kill -- -${pgid}`
+        const output = `Started in the background as process group ${pgid}.\nOutput: ${log}\nStop it with: kill -- -${pgid}\nDo not poll it: end your turn, its exit wakes you.`
         return {
           output: [{ type: 'text', text: output }],
           structuredOutput: { output, truncated: false, exitCode: 0 },
@@ -436,9 +478,9 @@ export default function codingTools(
     name: 'coding-tools',
     tasks: [StopBackground],
     tools: [
-      createReadTool({ images: host.images }),
-      createWriteTool(),
-      createEditTool(),
+      refusingSecretReads(createReadTool({ images: host.images }), host.userHome),
+      { ...createWriteTool(), callers: ['model'] },
+      { ...withRetryAdvice(createEditTool()), callers: ['model'] },
       tracedBashTool,
     ] as ToolRegistration[],
     wraps: [

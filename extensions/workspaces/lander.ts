@@ -28,6 +28,7 @@ import { setup } from './setup.ts'
 import { addCheckout, treePath } from './tree.ts'
 import type { Landed, LanderEntry, LanderOutcome, QueueEntry, WorkspaceIndex } from './types.ts'
 import { LanderLog } from './entries.shared.ts'
+import { restartBadge, restartLine } from './restart.shared.ts'
 import { LanderReportEntry } from './refs.ts'
 
 const recentSubmitCardOutcomeLimit = 50
@@ -104,7 +105,7 @@ const starterLine = (
     `#${branch}${outcome.subject?.title ? ` ${outcome.subject.title}` : ''} ${outcome.commits?.length ? `landed as ${sha.slice(0, 7)} on ${outcome.target}` : `had nothing new to land on ${outcome.target}`}`,
     ...(outcome.pushed ? [`pushed`] : []),
     ...(outcome.reason ? [outcome.reason] : []),
-    ...(outcome.needsRestart ? ['needs restart'] : []),
+    ...(outcome.needsRestart ? [restartBadge(outcome)] : []),
     ...(outcome.flaky?.length ? [`flaky: ${outcome.flaky.join(', ')}`] : []),
   ]
     .join(' · ')
@@ -121,6 +122,7 @@ type Host = Pick<
   | 'notice'
   | 'emit'
   | 'need'
+  | 'extensions'
 >
 type Seconds = number
 type Check = { command: string; timeout?: Seconds }
@@ -588,14 +590,21 @@ export function createLander(
           const needsRestart =
             (await realpath(source)) === (await realpath(host.ultimateRoot)) &&
             restartNeeded(landed.paths)
+          const restartsItself =
+            needsRestart &&
+            !process.env.ULTIMATE_INSTANCE_OWNER &&
+            host.extensions().some((extension) => extension.name === 'update' && extension.enabled)
           return commitLandingOutcome(
-            [summary(landed, sha), pushed.text, ...(needsRestart ? ['Needs restart.'] : [])].join(
-              '\n',
-            ),
+            [
+              summary(landed, sha),
+              pushed.text,
+              ...(needsRestart ? [restartLine(restartsItself)] : []),
+            ].join('\n'),
             {
               ...landedOutcome(landed),
               ...(pushed.remote ? { pushed: pushed.remote } : {}),
               ...(needsRestart ? { needsRestart } : {}),
+              ...(restartsItself ? { restartsItself } : {}),
             },
             sha,
           )

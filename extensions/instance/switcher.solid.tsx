@@ -21,6 +21,7 @@ import {
 import type { Preview } from './refs.ts'
 
 const port = (url: string) => `:${new URL(url).port}`
+const previewValue = (preview: Preview) => `preview:${preview.id}`
 
 export function Switcher() {
   const previews = useExternal(getPreviews, subscribe)
@@ -37,7 +38,17 @@ export function Switcher() {
     conversations().find((conversation) => conversation.id === preview.conversationId)?.title
   return (
     <Show when={running().length > 0}>
-      <DropdownMenu modal={false} onOpenChange={(open) => open && refetchPreviews()}>
+      <DropdownMenu
+        modal={false}
+        onAction={(value) => {
+          if (value === 'project') show(undefined)
+          else {
+            const preview = running().find((item) => previewValue(item) === value)
+            if (preview) choose(preview)
+          }
+        }}
+        onOpenChange={(open) => open && refetchPreviews()}
+      >
         <DropdownMenuTrigger
           aria-label="Switch to a preview"
           class={cn(
@@ -65,7 +76,7 @@ export function Switcher() {
         <DropdownMenuContent align="start" class="w-80">
           <DropdownMenuGroup>
             <DropdownMenuLabel class="px-2 pt-1 pb-1.5 section-label">Instances</DropdownMenuLabel>
-            <DropdownMenuItem class="gap-2 py-1.5" onSelect={() => show(undefined)}>
+            <DropdownMenuItem class="gap-2 py-1.5" value="project">
               <span class={cn('flex-1 text-[13px]', !current() && 'text-brand')}>This project</span>
               <span class="font-mono text-[11px] text-muted-foreground">{port(location.href)}</span>
             </DropdownMenuItem>
@@ -75,7 +86,7 @@ export function Switcher() {
                   class="gap-2 py-1.5"
                   data-instance={preview().id}
                   label={`#${preview().conversationId} ${title(preview()) ?? ''}`.trim()}
-                  onSelect={() => choose(preview())}
+                  value={previewValue(preview())}
                 >
                   <span
                     class={cn(

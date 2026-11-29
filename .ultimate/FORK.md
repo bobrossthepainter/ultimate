@@ -314,7 +314,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Worker on the lead family
 
-- Touches: `.ultimate/agents/worker.md` (`family: lead` in upstream's project overlay, 2026-11-26 merge)
+- Touches: `.ultimate/agents/worker.md` (`family: lead` in upstream's project overlay, 2026-11-26 merge; upstream
+  deleted the overlay in the 2026-11-29 merge, so the fork keeps it with only `family: lead`)
 - Why: the user runs workers on the lead family; this was an untracked local override until upstream began tracking
   the overlay file
 - Upstream: local-only

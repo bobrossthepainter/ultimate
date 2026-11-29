@@ -128,6 +128,7 @@ it('stops the new group when the commit that records it fails', async () => {
   const home = join(directory, 'direct')
   const bash = codingTools({
     home,
+    userHome: directory,
     harness: undefined as never,
     images: undefined as never,
     need: apis(new Map([['conversations', { concludedIn: async () => new Set() }]])).need,
