@@ -257,7 +257,9 @@ so branches adding divergences in parallel do not edit the same lines.
 - Why: Upstream's rail links other Ultimates only over loopback or on their Tailscale port, so on a page served by
   the fork's Caddy hosting (`https://<domain>:<port>`) every other project was greyed out "not on the tailnet".
   Caddy now names each routed project's origin, and the rail links there when the page's host matches; the dimmed
-  label says "not served on this address"
+  label says "not served on this address". Since the 2026-11-29 merge (upstream's remote-machine rows) `links.web.ts`
+  checks `current` and `machine` first, then loopback, then the served origin, then the tailnet port; the rail shows
+  upstream's "offline" beside the fork's label
 - Upstream: candidate (a generic "served origins" field any reverse proxy could fill)
 
 ### Usage extension

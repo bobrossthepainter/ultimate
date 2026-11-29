@@ -103,7 +103,7 @@ function SessionCard(props: { call: SolidToolProps['call']; started: Session }) 
   const session = useSession(() => props.started)
   const open = () => session().state === 'running'
   return (
-    <Tool defaultOpen>
+    <Tool>
       <ToolHeader
         action={
           open() && (

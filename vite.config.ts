@@ -147,6 +147,11 @@ export default defineConfig({
         rules: { 'ultimate/no-comments': 'error' },
       },
       {
+        files: ['extensions/**', '.ultimate/extensions/**'],
+        excludeFiles: ['extensions/*/test/**', '.ultimate/extensions/*/test/**'],
+        rules: { 'ultimate/instructions-from-definitions': 'error' },
+      },
+      {
         files: ['server/**', 'bin/**'],
         rules: {
           'no-restricted-imports': [
