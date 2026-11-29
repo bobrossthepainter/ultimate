@@ -37,6 +37,7 @@ async function fixture() {
     userHome: home,
     harness: () => current.harness,
     onOpen: lifecycle.onOpen,
+    want: () => undefined,
   })
   prepared.registry.install(dictationExtension(host))
   const open = async () => {
