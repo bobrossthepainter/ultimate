@@ -49,7 +49,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/upstream-sync/`, `test/e2e/upstream-sync.test.ts`, `.ultimate/skills/merge-upstream/`
 - Why: `↓ N upstream` item compares main with `upstream/main`, and Update with @ultimate merges it; update stays on
-  origin, as upstream ships it
+  origin, as upstream ships it. Its check waits up to 2 min for the clone-wide `ultimate-update.lock` instead of
+  skipping, because update ticks on the same 5-minute beat and would otherwise win every tick after a restart
 - Upstream: local-only
 
 ### Register publishes proxy origin

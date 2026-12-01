@@ -21,6 +21,7 @@ import type { UpstreamState } from './refs.ts'
 const REMOTE = 'upstream'
 export const TICK = 5 * 60_000
 export const FETCH_EVERY = 60 * 60_000
+const LOCK_WAIT = 120_000
 const SUMMARY_INPUT_CAP = 12_000
 const SUMMARY_SYSTEM = `You summarize new upstream commits of Ultimate, a coding agent app, for the user of a fork of it.
 You get the commit messages, newest first. Answer with 2 to 4 lines, one per notable change, most useful first, each
@@ -137,10 +138,14 @@ async function summaryFor(
   return lines.length ? lines : undefined
 }
 
-async function withLock<T>(git: Git, root: string, work: () => Promise<T>) {
+export async function withLock<T>(git: Git, root: string, work: () => Promise<T>) {
   let held: Awaited<ReturnType<typeof acquireLock>>
   try {
-    held = await acquireLock(await gitPath(git, root, 'ultimate-update.lock'), { pid: process.pid })
+    held = await acquireLock(
+      await gitPath(git, root, 'ultimate-update.lock'),
+      { pid: process.pid },
+      LOCK_WAIT,
+    )
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Ultimate core already owns'))
       return undefined

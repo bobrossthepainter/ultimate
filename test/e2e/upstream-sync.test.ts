@@ -5,7 +5,9 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { git } from '../../lib/git.ts'
 import { context } from '../../server/harness.ts'
 import { Standing } from '../../extensions/subagents/api.ts'
-import { compare, fetchIfDue, gitIn } from '../../extensions/upstream-sync/server.ts'
+import { acquireLock } from '../../lib/lock.ts'
+import { pace } from '../../lib/timers.shared.ts'
+import { compare, fetchIfDue, gitIn, withLock } from '../../extensions/upstream-sync/server.ts'
 import { fauxServer, post, sourceCopy, temp } from '../helpers.ts'
 
 const servers: Awaited<ReturnType<typeof fauxServer>>[] = []
@@ -64,6 +66,18 @@ it('fetches upstream hourly by its own stamp and leaves FETCH_HEAD to update', a
   // Without an upstream remote the extension is off.
   await git(root, 'remote', 'remove', 'upstream')
   expect(await compare(run, root)).toMatchObject({ off: true })
+})
+
+// Update ticks at the same moment and holds the clone-wide lock while it fetches origin; a check that gave up
+// at once never fetched upstream again after a restart.
+it("waits for update's clone lock instead of skipping its check", async () => {
+  const root = await temp()
+  await git(root, 'init', '-q')
+  const lock = await acquireLock(join(root, '.git/ultimate-update.lock'), { pid: process.pid })
+  const checked = withLock(gitIn(root), root, async () => 'fetched')
+  await pace(500)
+  await lock.close()
+  expect(await checked).toBe('fetched')
 })
 
 it('asks @ultimate once to merge upstream with the merge-upstream skill', async () => {
