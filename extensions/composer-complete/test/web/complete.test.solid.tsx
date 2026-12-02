@@ -51,7 +51,9 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 
 import { getDraft } from '../../../../web/src/app/drafts.ts'
 import { Composer } from '../../../../web/src/app/composer.solid.tsx'
-import { registry, store } from '../../../../web/src/sdk/client.ts'
+import { api, registry, store } from '../../../../web/src/sdk/client.ts'
+import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
+import { ComposerRedirect } from '../../../../web/src/sdk/solid.ts'
 
 beforeEach(async ({ onTestFinished }) => {
   harness.sources.length = 0
@@ -130,7 +132,14 @@ it('offers skills after a leading / and inserts the chosen one on Enter without 
   ])
 })
 
-it('Escape closes the suggestions without stopping the run, and ↑ recalls queued input once they are closed', async () => {
+it('Escape closes the suggestions without stopping the run, and ↑ recalls queued input once they are closed', async ({
+  onTestFinished,
+}) => {
+  onTestFinished(
+    registerShortcut('escape', () => void api.abort(parseConversationId(32)), {
+      allowInInput: true,
+    }),
+  )
   const editor = await mount(32, {
     'pi.live': { run: { taskId: 2, inputs: [], turns: 0 } },
     'pi.inbox': { items: [{ id: 320, mode: 'followUp', content: 'queued later' }] },
@@ -143,4 +152,51 @@ it('Escape closes the suggestions without stopping the run, and ↑ recalls queu
   expect(harness.posts.some(({ path }) => path.endsWith('/abort'))).toBe(false)
   await press(editor, 'ArrowUp')
   expect(harness.posts.at(-1)?.path).toBe('/api/conversations/32/inbox/320/cancel')
+})
+
+it('Escape stops the run when a typed /word matches no skill and no list shows', async ({
+  onTestFinished,
+}) => {
+  onTestFinished(
+    registerShortcut('escape', () => void api.abort(parseConversationId(33)), {
+      allowInInput: true,
+    }),
+  )
+  const editor = await mount(33, { 'pi.live': { run: { taskId: 2, inputs: [], turns: 0 } } })
+  await type(editor, '/zzz')
+  expect(options()).toEqual([])
+  await press(editor, 'Escape')
+  expect(harness.posts.at(-1)?.path).toBe('/api/conversations/33/abort')
+})
+
+it('# finds an old conversation by its id among many newer ones', async () => {
+  const conversations = Array.from({ length: 80 }, (_, at) => ({
+    id: parseConversationId(100 + at),
+    title: `task ${at}`,
+    busy: false,
+    inputAt: at,
+  }))
+  harness.sources[0].send('conversations', conversations)
+  const editor = await mount(34)
+  await type(editor, '#100')
+  await vi.waitFor(() => expect(options()).toEqual([expect.stringContaining('#100')]))
+  await press(editor, 'Tab')
+  expect(getDraft(34).get().text).toBe('#100 ')
+})
+
+it('offers suggestions in a composer that writes a new conversation’s first prompt', async () => {
+  await mount(35)
+  const container = renderSolid(() => (
+    <ComposerRedirect
+      value={() => ({ placeholder: '', draft: 'side-first', send: async () => {} })}
+    >
+      <Composer dock />
+    </ComposerRedirect>
+  ))
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input-side-first')!
+  await type(editor, '/ver')
+  await press(editor, 'Enter')
+  expect(getDraft('side-first').get().text).toBe('/skill:verify-ui ')
 })

@@ -1,13 +1,13 @@
 import {
   TriggerMenuContent as TriggerMenuContentRoot,
-  TriggerMenuEmpty,
   TriggerMenuItem as TriggerMenuItemRoot,
   TriggerMenuList,
   TriggerMenu,
   TriggerMenuStatus,
+  createTriggerMenuController,
   textFieldAdapter,
 } from '@ui-sdk/solid/trigger-menu'
-import type { TriggerDefinition, TriggerMenuDataItem } from '@ui-sdk/solid/trigger-menu'
+import type { TriggerDefinition } from '@ui-sdk/solid/trigger-menu'
 import { cn } from 'cn'
 import { merge, omit } from 'solid-js'
 import type { ComponentProps } from 'solid-js'
@@ -40,10 +40,10 @@ function TriggerMenuItem<T>(
 export {
   TriggerMenu,
   TriggerMenuContent,
-  TriggerMenuEmpty,
   TriggerMenuItem,
   TriggerMenuList,
   TriggerMenuStatus,
+  createTriggerMenuController,
   textFieldAdapter,
 }
-export type { TriggerDefinition, TriggerMenuDataItem }
+export type { TriggerDefinition }

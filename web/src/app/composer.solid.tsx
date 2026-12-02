@@ -231,10 +231,22 @@ function redirected(redirect: ComposerTarget, input: PromptInput) {
   return redirect.send(input.text, input.images)
 }
 
+function createCompletion() {
+  const [editor, setEditor] = createSignal<HTMLTextAreaElement>()
+  const view = () => (
+    <Show when={editor()} keyed>
+      {(field) => <Provided input={{ editor: field }} last point={ComposerCompletion} />}
+    </Show>
+  )
+  return { ref: setEditor, view }
+}
+
 function DraftComposer(props: { dock?: boolean }) {
   const target = useContext(ComposerRedirect)
+  const completion = createCompletion()
   return (
     <div class={cn(column(props.dock), 'pb-2')} data-composer-target="draft" data-ui="composer">
+      {completion.view()}
       <PromptBox
         accepts={{ images: !!target()?.images }}
         autofocus
@@ -245,6 +257,7 @@ function DraftComposer(props: { dock?: boolean }) {
         onSubmit={(input) => redirected(target()!, input)}
         placeholder={target()?.placeholder ?? ''}
         ready={target()?.ready}
+        ref={completion.ref}
         toolbar={target()?.toolbar}
       />
     </div>
@@ -263,7 +276,7 @@ function ComposerEditor(props: { dock?: boolean }) {
   const recallable = createMemo(() => inbox().some((item) => isUserPrompt(item, login())))
   const draft = createMemo(() => getDraft(id()))
   const [placeholder, setPlaceholder] = createSignal<string>()
-  const [editor, setEditor] = createSignal<HTMLTextAreaElement>()
+  const completion = createCompletion()
   const talk = useProvided(DictationShortcut, () => null)
   const models = useModels()
   const viewport = useViewport()
@@ -361,9 +374,7 @@ function ComposerEditor(props: { dock?: boolean }) {
         )}
       </Show>
       <Inbox items={inbox()} />
-      <Show when={editor()} keyed>
-        {(field) => <Provided input={{ editor: field }} last point={ComposerCompletion} />}
-      </Show>
+      {completion.view()}
       <PromptBox
         actions={
           <Show when={busy()}>
@@ -407,7 +418,7 @@ function ComposerEditor(props: { dock?: boolean }) {
           (busy() ? 'Steer the run, or queue a follow-up…' : idlePlaceholder())
         }
         ready={target()?.ready}
-        ref={setEditor}
+        ref={completion.ref}
         running={busy()}
         followUp={!target()}
         sendTitle={busy() && !target() ? 'Steer (Enter) · hold to queue a follow-up' : undefined}
