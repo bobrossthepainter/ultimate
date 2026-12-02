@@ -21,17 +21,33 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
   const menu = createTriggerMenuController()
-  const escapeReachesShortcuts = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && event.target === props.editor && !menu.isOpen()) menu.close()
+  let loaded: string | undefined
+  const loadConversations = (query: string) => {
+    loaded = query
+    return conversationSuggestions(conversations(), query)
+  }
+  const acceptCurrent = (event: KeyboardEvent) => {
+    const match = menu.getMatch()
+    if (match?.trigger !== '#' || loaded === match.query) return
+    event.preventDefault()
+    event.stopPropagation()
+    const best = conversationSuggestions(conversations(), match.query)[0]
+    if (best) menu.insert(insert(best))
+    else menu.close()
+  }
+  const onEditorKey = (event: KeyboardEvent) => {
+    if (event.target !== props.editor || event.isComposing) return
+    if (event.key === 'Escape' && !menu.isOpen()) menu.close()
+    if ((event.key === 'Enter' || event.key === 'Tab') && menu.isOpen()) acceptCurrent(event)
   }
   const closeForComposition = (event: CompositionEvent) => {
     if (event.target === props.editor) menu.close()
   }
   onSettled(() => {
-    window.addEventListener('keydown', escapeReachesShortcuts, true)
+    window.addEventListener('keydown', onEditorKey, true)
     window.addEventListener('compositionstart', closeForComposition, true)
     return () => {
-      window.removeEventListener('keydown', escapeReachesShortcuts, true)
+      window.removeEventListener('keydown', onEditorKey, true)
       window.removeEventListener('compositionstart', closeForComposition, true)
     }
   })
@@ -44,7 +60,7 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       insert,
     },
     { char: '@', items: agentSuggestions(standing() ?? {}), insert },
-    { char: '#', items: (query) => conversationSuggestions(conversations(), query), insert },
+    { char: '#', items: loadConversations, insert },
   ])
   return (
     <TriggerMenu
