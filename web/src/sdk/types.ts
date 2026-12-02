@@ -243,6 +243,9 @@ export interface CommandContribution {
   run(context: UltimateContext): void | Promise<unknown>
 }
 
+/** The user's own shortcuts by command id: the keys that replace a command's `keys`, or `null` to turn them off. */
+export type ShortcutMap = Readonly<Record<string, string | null>>
+
 /**
  * A conversation that uses compact mode: each run of tool calls and thinking between its inputs, messages and answers folds
  * into one "worked · N steps" row that expands to the usual rendering.
@@ -336,6 +339,14 @@ export const ComposerPlaceholder = definePoint<
   { conversation: ConversationId; busy: boolean },
   string | undefined
 >('ultimate.composerPlaceholder')
+/**
+ * Suggestions while typing in the composer's text box (`composer-complete` provides it: `/`, `@` and `#` completion).
+ * The provider gets the box's `textarea` as `editor`. A key it handles calls `preventDefault`, and the box leaves it
+ * alone: Enter does not send, ↑ does not recall. Nothing while nothing provides it.
+ */
+export const ComposerCompletion = definePoint<{ editor: HTMLTextAreaElement }, JSX.Element>(
+  'ultimate.composerCompletion',
+)
 /**
  * What conversation `conversation`'s transcript shows before its first message, in place of the core's card of repo,
  * model, extensions and host (`conversations` provides it: a standing agent's mark and title). Each provider gets the
