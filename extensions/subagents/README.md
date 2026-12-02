@@ -2,9 +2,12 @@ Delegate bounded work to child conversations with `subagent`, configure them fro
 
 ## The `subagent` tool
 
-- `start {agent, task, background?, fork?, isolate?}` starts a child from a definition and returns its answer
+- `start {agent, task, background?, fork?, isolate?, images?}` starts a child from a definition and returns its answer
   (foreground) or its id (background). Child ids are conversation ids.
-- `message {id, text, steer?}` steers a busy child, or queues a follow-up with `steer: false`.
+- `message {id, text, steer?, images?}` steers a busy child, or queues a follow-up with `steer: false`.
+- `images` forwards images with the task or text, resolved as for `message` (`'latest'` or an entry id, see
+  `lib/images.ts`); the instruction carries them as image blocks. A child whose model reads no images is refused,
+  and a refused start creates no child.
 - `wait {id}` returns the latest answer; `list` shows your children.
 - `stop {id}` stops the child's current work and pending reporters, even before its run starts. It lists the paths left
   uncommitted in the child's worktree; nothing is committed or deleted.
@@ -16,7 +19,9 @@ parent does not stop its children. A foreground start, message or wait returns t
 queued steering while the child keeps running; it then returns status text and the child's id, and you message, stop
 or wait again. Follow-ups do not wake waits; steering and other children's answers do.
 
-Each start or message creates a reporter that delivers the answer once, including after a restart. Undelivered answers
+Each start or message creates a reporter that delivers the answer once, including after a restart. A report's request
+id names what it reports (`subagent-answer:<answer>`, `subagent-failed:<entry>` for each input of the run), so the
+parent admits each once; `subagent stop`, `wait` and a foreground answer write the same receipt, and no report follows. Undelivered answers
 steer the current run at its next tool-round boundary, or start a run when the parent is idle. While children run or
 have inputs waiting to start, each run starts with a model-only `subagents.note` listing them, after the cached system
 prompt, which stays unchanged. Answers say `Returned model: provider/model`, read from
@@ -30,10 +35,14 @@ the stored assistant message.
   the parent. A run that a restart cut off (`interrupted`, `restart_limit`) is never retried. A later answer (a watchdog
   retry, or someone typing `continue` in the child) is delivered as a normal report, once. With the watchdog disabled the
   parent gets `[subagent <id> failed: <reason>: <error>]` instead.
+- **Stopped or failed runs.** Every run ends in one report. A person's Stop in the child reports
+  `[subagent <id> failed: stopped by the user before it answered]` with the child's last message, if it wrote one; a
+  run the parent's own message started reports its failures and Stops the same way. The parent's own `subagent stop`
+  reports nothing: its tool result is the answer. Concluding the tree reports nothing either.
 - **When Ultimate opens** it reports answers that arrived while it was closed, reading only the submissions after its
   high-water mark.
-- **Answers without a reporter.** The answer to the parent's one-way message, or to its reply to the child's own
-  question, is reported too, or an idle parent would never wake.
+- **Answers without a reporter.** The answer to the parent's message is reported too, or an idle parent would never
+  wake.
 
 Children get `subagent` only when their definition lists it in `tools`; each parent owns only its direct children.
 
@@ -82,7 +91,8 @@ Fields (others are errors):
   go in Pi's `models.json`). Unknown models are errors; a pin whose provider has no login here is skipped.
 - `thinking`: a Pi thinking level; overrides a model suffix.
 - `tools`: a YAML list, a subset of the parent's. Omitted: the parent's tools minus `subagent`. `[read, bash,
-  subagent]` opts into bounded delegation. A deferred tool named here is loaded for that conversation. Tool lists
+  subagent]` opts into bounded delegation. A deferred tool named here is loaded for that conversation. A list with `message`
+  also gets `ask`, so an agent that can message can ask the user a decision; `denyTools: [ask]` removes it. Tool lists
   select tools; they are not a shell sandbox.
 - `denyTools`: tool names removed from `tools` or the inherited ones; unknown names are ignored.
 - `cache`: a mapping `{ warm, minutes, shortMinutes, compact, compactTokens }` for how the keep-warm extension
@@ -108,7 +118,7 @@ with `model` pins one agent, the exception to families. The setup check warns ab
 a built-in whole.
 
 **Shipped definitions:** `coordinator` (branches started with the messages extension's `branch`; its behaviour lives
-in `agents/coordinator.md`), `scout` (read-only reconnaissance, tiny family), `worker` (fast family, worktree),
+in `agents/coordinator.md`; `subagent start` refuses it outside @ultimate and points at asking @ultimate for a branch), `scout` (read-only reconnaissance, tiny family), `worker` (fast family, worktree),
 `designer` (design family, worktree), `reviewer`, `lander` and `watcher` (owns one script automation).
 
 **Review team.** The shipped `reviewer` reviews alone on the `review` family. Add `reviewer-<name>.md` definitions and
@@ -133,11 +143,23 @@ with its source, path and fields.
 
 ## Standing agents
 
-A `resident: true` definition is a standing agent: one ownerless conversation in the project directory (whatever its
+A `resident: true` definition is a standing agent: one ownerless conversation per chapter, in the project directory (whatever its
 `isolate`), pinned in the sidebar's agents group as `@name`. It starts on the default model and the root's thinking
 level, then keeps what is chosen in it; a refresh changes model or thinking only where the definition pins them. A
 standing agent whose definition is gone is retired, once every definition parses: its conversation stays readable as an
 ordinary one.
+
+In a new chapter, a standing agent's new conversation starts with a recap of its conversation in the newest earlier
+chapter that had one, as a waiting entry: nothing runs until it is next invoked. Set `chapters: fresh` to start without a recap, or `chapters: continue` (the default) to keep that context.
+This setting only affects standing agents. `@ultimate` starts fresh because the dream gives it its own handover.
+
+## Continue across chapters
+
+Opening a link to a conversation in a closed chapter shows its chapter and a **Continue** button. Continuing starts
+one top-level conversation in the active chapter with a recap, not a copy of the history. The recap contains the
+last compaction summary and up to five exchanges from the kept and later history, with codemode commands for
+reading the old conversation. Continuing a standing agent's conversation uses its definition, but creates a separate
+ordinary conversation from that source, even if the definition has `chapters: fresh`.
 
 ## Contract
 
@@ -158,6 +180,13 @@ definition's name) and `title` (its task).
 Each conversation configured as an agent emits `subagents.started` (`Started` in `refs.ts`) in its creating commit:
 `{ id, agent, model?, thinking?, parent?, kind }`, `kind` `child` (a subagent or automation run), `standing` (a new
 standing conversation; refreshes emit none) or `branch` (emitted by lineage).
+
+Chapter actions:
+
+- `chapterOf {id}` returns `{ chapter, title? }` for an id held in a closed chapter, otherwise `null`.
+- `continue {id}` returns the new conversation id, or the existing continuation if one still exists. It rejects ids
+  in the active chapter and unknown ids. The root document `subagents.continued` maps source ids to
+  their continuation ids. The first entry, `subagents.continued`, holds `{ chapter, from, title? }` and the model-visible recap.
 
 Actions for the Agents tab:
 

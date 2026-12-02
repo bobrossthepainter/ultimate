@@ -19,7 +19,7 @@ and for a project over SSH.
 
 ## Type-checking outside the clone
 
-A project extension imports what built-ins import (`@/sdk`, `react`, `../../../server/actions.ts` for types), which
+A project extension imports what built-ins import (`@/sdk`, `solid-js`, the clone's `server/actions.ts` for types), which
 resolve only inside the clone. For each extension root and kind, the tool stages a temporary folder (removed after the
 run) with `.ultimate/extensions` linked to the root, `node_modules` linked to the clone's, a `package.json` with
 `"type": "module"`, and a `tsconfig.json` extending the clone's `tsconfig.json` (`.ts`) or `tsconfig.web.json`

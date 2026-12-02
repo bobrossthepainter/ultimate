@@ -1,13 +1,25 @@
-/** Antigravity in the browser: whether the local `agy` CLI is installed and signed in, and its models. Browser-safe. */
-import { actionRef } from '../../shared/extension-api.ts'
+/** Antigravity in the browser: the result card's entry. Browser-safe. */
+import { defineEntry } from '@earendil-works/pi-durable'
 
-/** The CLI's status metadata; never its output or the account's identity. */
-export type AntigravityStatus = {
-  available: boolean
-  loggedIn: boolean
-  /** Display names of the models `agy models` lists. */
-  models: string[]
+/**
+ * The outcome of Antigravity run `run`: `task` handed to the unmodified `agy -p` in `cwd`, admitted once to the
+ * conversation that started it. `status` is agy's own terminal status (`SUCCESS`, `ERROR`, `CANCELED`, …), `failed`
+ * when agy printed no result, or `interrupted` when Ultimate restarted during the run (never rerun). `conversation`
+ * is agy's conversation id, to continue it; `response` its answer; `error` what went wrong and how to fix it; `log`
+ * the raw stream-json and stderr; `tokens` its total token count.
+ */
+export type AntigravityResult = {
+  run: string
+  task: string
+  cwd: string
+  status: string
+  conversation?: string
+  response: string
+  error?: string
+  exitCode?: number
+  log: string
+  ms: number
+  tokens?: number
 }
-
-/** No arguments → runs `agy models` and refreshes the Antigravity models in the registry. */
-export const StatusAction = actionRef<null, AntigravityStatus>('antigravity', 'status')
+/** The `AntigravityResult` above, as the input its caller reads. */
+export const AntigravityResultEntry = defineEntry<AntigravityResult>('antigravity.result')

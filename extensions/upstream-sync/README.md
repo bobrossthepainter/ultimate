@@ -6,7 +6,7 @@ A fork's `origin` is the fork itself, kept current by the lander, so the `update
 
 ## Checking
 
-Every running Ultimate compares the clone (`host.ultimateRoot`) with `upstream/<default branch>` every 5 minutes, 30 s after start, locally. It fetches upstream only when the last upstream fetch is older than an hour, read from the mtime of `.git/ultimate-upstream-fetched`, which each successful fetch writes. The fetch runs with `--no-write-fetch-head`: update times its own hourly origin fetch by `FETCH_HEAD`'s mtime, which an upstream fetch must not refresh. Fetches and summaries hold the clone-wide lock update also holds (`.git/ultimate-update.lock`, from `server/lock.ts`), so the Ultimates on one clone fetch once between them. Pause stops the background checks; previews never check.
+Every running Ultimate compares the clone (`host.ultimateRoot`) with `upstream/<default branch>` every 5 minutes, 30 s after start, locally. It fetches upstream only when the last upstream fetch is older than an hour, read from the mtime of `.git/ultimate-upstream-fetched`, which each successful fetch writes. The fetch runs with `--no-write-fetch-head`: update times its own hourly origin fetch by `FETCH_HEAD`'s mtime, which an upstream fetch must not refresh. Fetches and summaries hold the clone-wide lock update also holds (`.git/ultimate-update.lock`, from `lib/lock.ts`), so the Ultimates on one clone fetch once between them. Pause stops the background checks; previews never check.
 
 A new range is summarized once by the summary model (`ConversationsApi.askSummaryModel`) from its commit messages, clipped to 12,000 characters, and cached by `<head>..<upstream head>` in `.git/ultimate-upstream-summary.json`.
 

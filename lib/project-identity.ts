@@ -38,7 +38,9 @@ export function remoteKey(remote: string): string | undefined {
   const trimmed = remote.trim()
   const scp = /^(?:[^@/]+@)?([^/:]+):(?!\/)(.*)$/.exec(trimmed)
   const url = scp ? undefined : URL.parse(trimmed)
-  const host = (scp ? scp[1] : url?.hostname)?.toLowerCase()
+  const host = (scp ? scp[1] : url?.hostname)
+    ?.toLowerCase()
+    .replace(/^github\.com-[\w-]+$/, 'github.com')
   const path = (scp ? scp[2] : url?.pathname)?.split('/').filter(Boolean)
   if (!host || !path) return undefined
   path.push(path.pop()?.replace(/\.git$/i, '') ?? '')

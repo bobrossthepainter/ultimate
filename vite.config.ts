@@ -91,7 +91,7 @@ export default defineConfig({
         // Ultimate's home, and checking extension code with the clone's tools (extensions/exec/README.md).
         files: ['extensions/**', '**/.ultimate/extensions/**'],
         excludeFiles: [
-          'extensions/{acp,antigravity,automations,caddy,check-extensions,claude-code,exec,instance,lineage,plannotator,ssh-exec,tailscale,update,upstream-sync,workspaces}/**',
+          'extensions/{acp,antigravity,antigravity-provider,automations,caddy,check-extensions,claude-code,exec,instance,lineage,plannotator,ssh-exec,tailscale,update,upstream-sync,workspaces}/**',
           'extensions/sounds/command.ts',
           'extensions/video/server.ts',
           // An extension's test/ folder is not part of the extension: tests set up their fixtures on this machine.

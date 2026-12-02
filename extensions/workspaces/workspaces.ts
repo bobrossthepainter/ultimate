@@ -17,6 +17,7 @@ import { isolatable } from '../../lib/git.ts'
 import { meansNone, overshadowed, settled } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { BackgroundGroups } from '../coding-tools/api.ts'
 import { ConversationsApi, ExternalSessions } from '../conversations/api.ts'
 import { Exec } from '../exec/api.ts'
 import type { ExecService } from '../exec/api.ts'
@@ -34,7 +35,6 @@ import {
 import {
   contains,
   createLander,
-  activeLandingCards,
   hasPendingLanderReport,
   landerCheckout,
   landerPath,
@@ -87,10 +87,6 @@ export async function landingPending(tx: Tx, id: ConversationId) {
     index.queue.some((item) => item.conversationId === id) ||
     (await hasPendingLanderReport(tx, index, id))
   )
-}
-
-export async function pendingLandingCards(tx: Tx) {
-  return activeLandingCards(tx, await tx.doc(Workspaces, ROOT_CONVERSATION_ID))
 }
 
 const tasksStartedByThisModule = new Set<number>()
@@ -197,12 +193,22 @@ async function onlyIgnored(exec: ExecService, workspace: WorkspaceIndex['items']
   const matched = new Set(ignored.split('\n'))
   return paths.every((path) => matched.has(path))
 }
-async function registeredCheckout(exec: ExecService, workspace: WorkspaceIndex['items'][string]) {
-  if (!(await onDisk(workspace.path))) return false
-  const listed = await exec.git(workspace.path, 'worktree', 'list', '--porcelain').catch(() => '')
-  return listed
-    .split('\n\n')
-    .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`))
+async function registeredCheckout(
+  exec: ExecService,
+  workspace: WorkspaceIndex['items'][string],
+): Promise<{ registered: boolean; error?: string }> {
+  if (!(await onDisk(workspace.path))) return { registered: false }
+  try {
+    const listed = await exec.git(workspace.path, 'worktree', 'list', '--porcelain')
+    return {
+      registered: listed
+        .split('\n\n')
+        .some((entry) => entry.split('\n').includes(`worktree ${workspace.path}`)),
+    }
+  } catch (error) {
+    const { stderr } = error as Error & { stderr?: string }
+    return { registered: false, error: stderr?.trim() || failure(error) }
+  }
 }
 export function workspaces(host: Host) {
   const exec = host.need(Exec)
@@ -223,22 +229,14 @@ export function workspaces(host: Host) {
     'workspaces.disk',
     (): { last?: WorkspaceDisk; running?: Promise<WorkspaceDisk> } => ({}),
   )
+  const working = async (tx: Tx, id: ConversationId) =>
+    Boolean((await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length) ||
+    ((await host.want(Branches)?.working(tx, id)) ?? false)
   const Lander = createLander(host, Workspaces, serializeSourceWrites, {
     starter: async (id, context) => host.want(Branches)?.starter(id, context),
-    working: async (tx, id) => (await host.want(Branches)?.working(tx, id)) ?? false,
+    working,
     conclude: async (tx, id) =>
       void (await host.need(ConversationsApi).concludeIn(tx, [id], 'landing')),
-    reserveLanding: async (tx, id, result) => {
-      await host.want(Branches)?.reserveLanding(tx, id, result)
-    },
-    retireLanding: async (tx, result) => {
-      await host.want(Branches)?.retireLanding(tx, result)
-    },
-    submitLanding: async (tx, to, input, id, result) => {
-      const messages = host.want(Branches)
-      if (messages) await messages.submitLanding(tx, to, input, id, result)
-      else await to.admit(tx, input)
-    },
     release: (id, context) => release([id], context),
   })
   async function settleLanded(
@@ -261,14 +259,14 @@ export function workspaces(host: Host) {
       }
       if (!(await current(tx))) return false
       if ((await tx.doc(LiveDoc, id)).run || (await tx.doc(InboxDoc, id)).items.length) return false
-      if (await host.want(Branches)?.working(tx, id)) {
+      if (await working(tx, id)) {
         if (open.escalated || !to) return false
         await to.admit(tx, {
           type: 'input',
           requestId: `landed-open:${open.submission}`,
           whenBusy: 'followUp',
           entry: { kind: StillOpenEntry.kind, data: { id, submission: open.submission } },
-          content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for or a pending notify). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
+          content: `Landed branch #${id} is still open: its submission ${open.submission} landed, and its run ended with work still under way (a subagent, a reply it waits for, a pending notify or a background command). It concludes itself if a later run ends with nothing under way; conclude it now if that work no longer matters.`,
         })
         open.escalated = true
         return false
@@ -618,7 +616,7 @@ export function workspaces(host: Host) {
       return undefined
     } catch (error) {
       const reason = failure(error)
-      const present = await registeredCheckout(exec, workspace)
+      const present = (await registeredCheckout(exec, workspace)).registered
       await host.harness().commit(async (tx) => {
         const saved = (await tx.doc(Workspaces, ROOT_CONVERSATION_ID)).items[String(id)]
         saved.state = present ? 'ready' : 'removed'
@@ -914,7 +912,9 @@ export function workspaces(host: Host) {
     }
     if (workspace.state !== 'ready')
       return `Workspace is ${workspace.state}: ${workspace.error ?? 'checkout is not ready; send a new input to retry'}`
-    if (!(await registeredCheckout(exec, workspace)))
+    const checkout = await registeredCheckout(exec, workspace)
+    if (checkout.error) return `Workspace check failed: git worktree list: ${checkout.error}`
+    if (!checkout.registered)
       return `Workspace checkout is missing or unregistered: ${workspace.path}${workspace.error ? `; ${workspace.error}` : ''}`
     return undefined
   }

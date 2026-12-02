@@ -31,6 +31,7 @@ import { ProjectSwatch } from '../sidebar/ui.solid.tsx'
 import { shownPort, target } from './links.web.ts'
 import { open, useAnotherRail } from './rail.solid.tsx'
 import { ListAction } from './refs.ts'
+import { calmLine, problemLine } from './stats.web.ts'
 import type { RunningProject } from './refs.ts'
 
 export const pickerDialog = 'projects.picker'
@@ -165,7 +166,7 @@ function Projects(props: { close: () => void }) {
 
 function Choice(props: { project: RunningProject; family: readonly string[]; reachable: boolean }) {
   const here = () => props.project.current
-  const questions = () => props.project.questions ?? 0
+  const waiting = () => props.project.waiting ?? 0
   return (
     <CommandItem
       class={cn(
@@ -185,19 +186,35 @@ function Choice(props: { project: RunningProject; family: readonly string[]; rea
         family={props.family}
         folder={props.project.name}
       />
-      <span class={cn('truncate', here() ? 'text-brand' : 'text-foreground')}>
-        {prettyName(props.project.name)}
+      <span class="flex min-w-0 flex-col">
+        <span class={cn('truncate', here() ? 'text-brand' : 'text-foreground')}>
+          {prettyName(props.project.name)}
+        </span>
+        <Show when={calmLine(props.project)}>
+          {(calm) => (
+            <span class="truncate font-mono text-[10.5px] leading-4 text-muted-foreground tabular-nums">
+              {calm()}
+            </span>
+          )}
+        </Show>
+        <Show when={problemLine(props.project)}>
+          {(problem) => (
+            <span class="truncate font-mono text-[10.5px] leading-4 text-amber-700 tabular-nums dark:text-amber-300">
+              {problem()}
+            </span>
+          )}
+        </Show>
       </span>
       <span class="ml-auto flex shrink-0 items-center gap-2 pl-3 font-mono text-[11px] text-muted-foreground tabular-nums">
         <Show
-          when={questions() > 0}
+          when={waiting() > 0}
           fallback={
             <Show when={(props.project.busy ?? 0) > 0}>
               <span class="size-1.5 animate-pulse-dot rounded-full bg-brand" />
             </Show>
           }
         >
-          <span class="text-amber-700 dark:text-amber-300">{questions()} for you</span>
+          <span class="text-amber-700 dark:text-amber-300">{waiting()} for you</span>
         </Show>
         {here() ? 'this tab' : shownPort(props.project, location)}
       </span>
@@ -224,7 +241,7 @@ function PhoneProjects() {
     every: () => (visible() ? PHONE_POLL_MS : undefined),
   })
   const projects = () => list.data() ?? []
-  const waiting = () => projects().some((project) => (project.questions ?? 0) > 0)
+  const waiting = () => projects().some((project) => (project.waiting ?? 0) > 0)
   return (
     <Show when={projects().length >= 2}>
       <Button

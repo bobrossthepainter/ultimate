@@ -16,6 +16,7 @@ import { onCommit } from '../lib/commits.ts'
 import { inProcess } from '../lib/errors.shared.ts'
 import { retryAfter } from '../lib/timers.shared.ts'
 import type { Cancel } from '../lib/timers.shared.ts'
+import { sharedUiKey } from '../shared/protocol.ts'
 import { EVENT_FEED, EVENT_FEED_SIZE, NoticeEvent } from '../shared/events.ts'
 import type {
   ChangedEvent,
@@ -132,7 +133,11 @@ export function uiChange(
   change: { key: string; value?: JsonValue; previous?: JsonValue; conversation?: ConversationId },
 ): EventData<typeof ChangedEvent> | undefined {
   const { key, value, previous, conversation } = change
-  if (key.startsWith('shell.') || by.source === 'app' || isDeepStrictEqual(value, previous))
+  if (
+    sharedUiKey(key).startsWith('shell.') ||
+    by.source === 'app' ||
+    isDeepStrictEqual(value, previous)
+  )
     return undefined
   return {
     key,
@@ -160,6 +165,15 @@ export async function emit<D extends JsonValue>(tx: Tx, event: EventToken<D>, da
   feed.push(emitted)
   if (feed.length > EVENT_FEED_SIZE) feed.splice(0, feed.length - EVENT_FEED_SIZE)
   return emitted
+}
+
+export function recordNotice(harness: () => Harness, notice: EventData<typeof NoticeEvent>) {
+  inProcess(
+    'a notice is advisory and also printed',
+    Promise.resolve()
+      .then(() => harness().commit((tx) => emit(tx, NoticeEvent, notice), context))
+      .catch((error: unknown) => console.error('Recording a notice failed:', error)),
+  )
 }
 
 type StatusReader = {
@@ -303,19 +317,8 @@ export function eventLog(
       keepEmittingCallForFutureReactors(traceContext())
       return emit(tx, event, data)
     },
-    notice(extension: string, message: string) {
-      inProcess(
-        'a notice is advisory and also printed',
-        Promise.resolve()
-          .then(() =>
-            harness().commit(
-              (tx) => emit(tx, NoticeEvent, { extension, message, level: 'warning' }),
-              context,
-            ),
-          )
-          .catch((error: unknown) => console.error('Recording a notice failed:', error)),
-      )
-    },
+    notice: (extension: string, message: string) =>
+      recordNotice(harness, { extension, message, level: 'warning' }),
     reactor<T extends EventToken>(
       name: string,
       events: readonly T[],

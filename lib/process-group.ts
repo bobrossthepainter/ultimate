@@ -253,6 +253,7 @@ export async function runGroup(
     signal?: AbortSignal
     grace?: number
     onOutput: (text: string) => void
+    onStderr?: (text: string) => void
     start: (
       cwd: string,
       program: string,
@@ -261,7 +262,7 @@ export async function runGroup(
     ) => Group
   },
 ) {
-  const { cwd, signal, grace, onOutput, start, ...spawnOptions } = options
+  const { cwd, signal, grace, onOutput, onStderr = onOutput, start, ...spawnOptions } = options
   await mkdir(dirname(options.pidFile), { recursive: true })
   signal?.throwIfAborted()
   const group = start(cwd, program, args, { ...spawnOptions, grace })
@@ -272,10 +273,8 @@ export async function runGroup(
       resolve(code ?? (name ? 128 + (osConstants.signals[name] ?? 0) : 1)),
     )
   })
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.setEncoding('utf8')
-    stream.on('data', onOutput)
-  }
+  child.stdout.setEncoding('utf8').on('data', onOutput)
+  child.stderr.setEncoding('utf8').on('data', onStderr)
   const stop = () =>
     child.pid === undefined
       ? Promise.resolve()

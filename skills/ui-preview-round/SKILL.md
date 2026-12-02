@@ -19,14 +19,19 @@ screenshots: send them with the request.
    judge exists: a long transcript, a running tool, a skill run, an error. Never fake state by writing entries; drive
    it as `verify-ui` describes (`send`, then `until`).
 4. **Look first yourself**: follow the `verify-ui` skill. Fix what is off before you ask anyone.
-5. **Ask for approval** the way your instructions ask decisions, with the screenshots as `images`. Include the URL (its `caddy` URL when `instance start` returned one, else the tailnet URL when the preview chip
-   shows one), what changed, a short numbered "what to try" naming the conversation you seeded, the review state (the
+5. **Ask for approval** the way your instructions ask decisions, with the screenshots as `images`. Open the card's text with the preview as a clickable link (its
+   `caddy` URL when `instance start` returned one, else the tailnet URL from `instance` list's `tailnet` field when there is one, so it opens on the phone too; the local URL otherwise):
+   screenshots alone are not a preview. Then what changed, a short numbered "what to try" naming the conversation you seeded, the review state (the
    reviewed `base..head` and its verdict, or "preview first, review before submit"), and a choice question (approve as
    is, or change something). Review never has to come before a preview. When the change depends on a real device
    (phone, real mic, real playback, on-screen keyboard), name each such check as **confirmed**, **simulated only** or
    **not checked**: a desktop preview cannot show them, so say which one the user still owes.
    Every round asks with `ask` and that choice card, never as plain text in a final answer: only a card reaches the
    user's Inbox, and a final answer that says "say approve here" gets no answer.
+   Previews are process-local: a host restart stops them, and a card still links the dead URL. Before you post a card,
+   after any host restart, and whenever you are woken while a card waits, check that the link answers:
+   `curl -sfo /dev/null --max-time 5 <url>`. If it fails, `instance start` again, seed it again, and post a new card with
+   the working link (the tailnet https URL when there is one); say that the earlier link is dead.
 6. **Iterate**: each change is a new commit and a new round, asked again with a card as in step 5, follow-ups after
    "change something" included; keep the same preview running.
 7. **On approval**: remove anything only the preview needed, `instance stop`, run the review if it has not run, then

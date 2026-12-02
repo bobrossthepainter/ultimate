@@ -27,6 +27,7 @@ import {
 import { deadline, debounce } from '../../lib/timers.shared.ts'
 import { ProjectSwatch, RepoLabel, stemOf } from '../sidebar/ui.solid.tsx'
 import { shownPort, target } from './links.web.ts'
+import { calmLine, problemLine } from './stats.web.ts'
 import { ListAction, PinAction } from './refs.ts'
 import type { RunningProject } from './refs.ts'
 
@@ -34,6 +35,11 @@ const VISIBLE_PROJECTS_POLL_MS = 4_000
 const SHARED_PIN_POLL_MS = 30_000
 const NAVIGATION_EXPIRY_MS = 15_000
 const HOVER_DELAY_MS = 150
+const STATS_DELAY_MS = 400
+const waitingClass =
+  'opacity-100 shadow-[0_0_0_1.5px_var(--color-warning),0_0_10px_1px_color-mix(in_oklab,var(--color-warning)_55%,transparent)]'
+const workingClass =
+  'animate-glow opacity-100 shadow-[0_0_6px_1px_var(--glow)] [--glow:oklch(0.78_0.14_var(--swatch-h)/0.75)]'
 const titleBarAlignedHeader = 'flex h-9 shrink-0 items-center border-b border-border/70'
 const statusLineAlignedFooter =
   'flex h-7 shrink-0 items-center border-t border-border/70 font-mono text-[10px] text-muted-foreground/70 md:pointer-coarse:box-content md:pointer-coarse:pb-3'
@@ -120,8 +126,28 @@ function ProjectsRail() {
 
   const [hover, setHover] = createSignal(false)
   const enter = debounce(HOVER_DELAY_MS, () => setHover(true))
+  const [stats, setStats] = createSignal<string>()
+  let resting: string | undefined
+  let warm = false
+  const unfold = debounce(STATS_DELAY_MS, () => {
+    warm = true
+    setStats(resting)
+  })
+  onSettled(() => unfold.cancel)
+  const restOnSwatch = (url: string) => {
+    resting = url
+    if (warm) setStats(url)
+    else unfold()
+  }
+  const leaveSwatch = (url: string) => {
+    if (resting === url) unfold.cancel()
+  }
+  const leaveRow = (url: string) => {
+    if (stats() === url) setStats()
+  }
   const leave = () => {
     enter.cancel()
+    warm = false
     setHover(false)
   }
   onSettled(() => enter.cancel)
@@ -139,8 +165,8 @@ function ProjectsRail() {
           .map(([name]) => name),
       ),
   )
-  const questions = createMemo(() =>
-    projects().reduce((sum, project) => sum + (project.questions ?? 0), 0),
+  const waiting = createMemo(() =>
+    projects().reduce((sum, project) => sum + (project.waiting ?? 0), 0),
   )
   const working = createMemo(() => projects().filter((project) => (project.busy ?? 0) > 0).length)
 
@@ -218,6 +244,10 @@ function ProjectsRail() {
                           gap={index() > 0}
                           project={project()}
                           shownMachine={repeated().has(project().name)}
+                          stats={wide() && stats() === project().url}
+                          restOnSwatch={restOnSwatch}
+                          leaveSwatch={leaveSwatch}
+                          leaveRow={leaveRow}
                           wide={wide()}
                         />
                       )}
@@ -229,14 +259,14 @@ function ProjectsRail() {
           </div>
           <div class={statusLineAlignedFooter}>
             <span class="flex w-14 shrink-0 justify-center">
-              <Show when={questions() > 0}>
+              <Show when={waiting() > 0}>
                 <span class="size-1.5 rounded-full bg-amber-400" />
               </Show>
             </span>
             <Show when={wide() && !loading()}>
               <span class="truncate">
-                <span class={cn(questions() > 0 && 'text-amber-700 dark:text-amber-300')}>
-                  {questions()} for you
+                <span class={cn(waiting() > 0 && 'text-amber-700 dark:text-amber-300')}>
+                  {waiting()} for you
                 </span>
                 {` · ${working()} working`}
               </span>
@@ -309,6 +339,10 @@ function MachineLabel(props: { machine: string; offline: boolean; wide: boolean 
 function Row(props: {
   project: RunningProject
   shownMachine: boolean
+  stats: boolean
+  restOnSwatch: (url: string) => void
+  leaveSwatch: (url: string) => void
+  leaveRow: (url: string) => void
   wide: boolean
   first: boolean
   last: boolean
@@ -318,7 +352,8 @@ function Row(props: {
   const here = () => props.project.current
   const pending = () => opening() === props.project.url
   const busy = () => (props.project.busy ?? 0) > 0
-  const questions = () => props.project.questions ?? 0
+  const waiting = () => props.project.waiting ?? 0
+  const signal = () => (waiting() > 0 ? 'waiting' : busy() ? 'working' : undefined)
   const href = () => target(props.project, location)
   const unreachable = () => !here() && !href()
   const title = createMemo(() =>
@@ -329,7 +364,7 @@ function Row(props: {
       shownPort(props.project, location),
       props.project.offline && 'offline',
       unreachable() && 'not served on this address',
-      questions() && `${questions()} for you`,
+      waiting() && `${waiting()} for you`,
       busy() && 'working',
       here() && 'this tab',
       pending() && 'opening',
@@ -337,6 +372,9 @@ function Row(props: {
       .filter(Boolean)
       .join(' · '),
   )
+  const calm = () => calmLine(props.project)
+  const problem = () => problemLine(props.project)
+  const tooltip = () => [title(), calm(), problem()].filter(Boolean).join('\n')
   const opensHere = (event: MouseEvent) =>
     event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
   const control = (render?: ComponentProps<typeof Button>['render']) => (
@@ -345,6 +383,7 @@ function Row(props: {
       aria-label={title()}
       class={cn(
         'group relative mx-1.5 flex h-10 items-center justify-start gap-0 rounded-lg text-left font-normal whitespace-normal outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset',
+        'disabled:pointer-events-auto',
         unreachable()
           ? 'disabled:opacity-45 data-disabled:opacity-45'
           : 'disabled:opacity-100 data-disabled:opacity-100',
@@ -373,37 +412,34 @@ function Row(props: {
           !props.last && 'pb-px',
         )}
       >
-        <span class="relative flex h-full w-5 justify-center">
+        <span
+          class="group/swatch relative flex h-full w-5 justify-center"
+          onPointerEnter={() => {
+            if (!props.project.offline) props.restOnSwatch(props.project.url)
+          }}
+          onPointerLeave={() => props.leaveSwatch(props.project.url)}
+        >
           <ProjectSwatch
             class={cn(
-              'h-full transition-[width,opacity] duration-150',
+              'h-full transition-[width,opacity,box-shadow] duration-150',
               here() || pending()
                 ? 'w-5'
-                : 'w-3 opacity-70 group-hover:w-4 group-hover:opacity-100',
+                : 'w-3 opacity-70 group-hover:w-4 group-hover:opacity-100 group-hover/swatch:w-5!',
+              !props.project.offline &&
+                !signal() &&
+                'group-hover/swatch:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.28)]',
               here() && 'outline-1 outline-offset-2 outline-foreground/45',
               props.first ? 'rounded-t-md' : 'rounded-t-[1px]',
               props.last ? 'rounded-b-md' : 'rounded-b-[1px]',
               pending() && 'animate-pulse-dot',
+              signal() === 'waiting' && waitingClass,
+              signal() === 'working' && workingClass,
               props.project.offline &&
                 'border border-dashed border-muted-foreground/50 bg-transparent! opacity-60',
             )}
             family={props.family}
             folder={props.project.name}
           />
-          <Show when={!props.wide}>
-            <Show
-              when={questions() > 0}
-              fallback={
-                <Show when={busy()}>
-                  <span class="absolute inset-0 m-auto size-2 animate-pulse-dot rounded-full bg-brand ring-2 ring-sidebar" />
-                </Show>
-              }
-            >
-              <span class="absolute inset-0 m-auto flex h-4 w-fit min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[9.5px] leading-none font-semibold text-black tabular-nums ring-2 ring-sidebar">
-                {questions()}
-              </span>
-            </Show>
-          </Show>
         </span>
       </span>
       <Show when={props.wide}>
@@ -435,24 +471,49 @@ function Row(props: {
               </Show>
             </span>
           </span>
-          <Show
-            when={questions() > 0}
-            fallback={
-              <Show when={busy()}>
-                <span class="size-1.5 shrink-0 animate-pulse-dot rounded-full bg-brand" />
-              </Show>
-            }
-          >
+          <Show when={waiting() > 0}>
             <span class="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400/15 px-1.5 font-mono text-[10px] font-semibold text-amber-700 tabular-nums ring-1 ring-amber-500/30 ring-inset dark:text-amber-300">
-              {questions()}
+              {waiting()}
             </span>
           </Show>
+        </span>
+      </Show>
+      <Show when={props.wide && !props.project.offline}>
+        <span
+          aria-hidden="true"
+          class={cn(
+            'pointer-events-none absolute inset-y-0 right-0 left-11 transition-[clip-path,opacity] duration-200 ease-out',
+            props.stats
+              ? 'opacity-100 [clip-path:inset(0_0_0_0_round_6px)]'
+              : 'opacity-0 [clip-path:inset(0_100%_0_0_round_6px)]',
+          )}
+          data-stats={props.stats ? '' : undefined}
+        >
+          <ProjectSwatch
+            class="absolute inset-0 rounded-md bg-[oklch(0.4_var(--swatch-c)_var(--swatch-h))]!"
+            family={props.family}
+            folder={props.project.name}
+          />
+          <span class="relative flex h-full min-w-0 flex-col justify-center px-2.5 text-white">
+            <span class="truncate text-[12px] leading-4 font-medium tabular-nums">
+              {calm() ?? 'no status'}
+            </span>
+            <Show when={problem()}>
+              <span class="truncate font-mono text-[10px] leading-4 text-amber-200 tabular-nums">
+                {problem()}
+              </span>
+            </Show>
+          </span>
         </span>
       </Show>
     </Button>
   )
   return (
-    <div class={cn(props.first && props.gap && 'mt-2')} title={title()}>
+    <div
+      class={cn(props.first && props.gap && 'mt-2')}
+      onPointerLeave={() => props.leaveRow(props.project.url)}
+      title={tooltip()}
+    >
       <Show when={href()} fallback={control()}>
         {(link) =>
           control((anchor) => (

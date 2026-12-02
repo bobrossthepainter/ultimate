@@ -50,8 +50,10 @@ export const defaultOff: readonly string[] = [
   'voice-chatgpt',
   'acp',
   'antigravity',
+  'antigravity-provider',
   'push',
   'diagrams',
+  'viewers',
 ]
 
 type SortedCycleNames = string[]

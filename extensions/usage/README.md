@@ -8,7 +8,7 @@ The Usage surface shows what this instance's model calls cost and, for every oth
 - **Undated** is the rest of each conversation's `pi.usage`: tool usage, titles and summaries, keep-warm pings. They
   have no entry, so they have no day, role or branch; the report adds them as one line so the totals match the status
   bar's spend.
-- **Rebuilds** are the calls `cacheBusts` in `lib/context-usage.ts` marks, the same ones the transcript's "cache
+- **Rebuilds** are the calls `cacheBusts` in `lib/context-usage.shared.ts` marks, the same ones the transcript's "cache
   rebuilt" line shows, by cause: `expired` (the gap since the previous call outlived the cache), `system` (the system
   prompt changed), `model` (a model switch) and `prefix` (earlier context changed). A rebuild's cost is what it sent
   fresh: uncached input and cache writes.

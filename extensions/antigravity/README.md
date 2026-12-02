@@ -1,41 +1,40 @@
-> **Against Google's consumer terms.** Wrapping `agy` in a third-party agent loop is not allowed on consumer plans
-> (Antigravity FAQ, antigravity-cli#1493). This fork keeps the provider only for use with a separate Google account
-> signed into `agy`: that account can be suspended, and the relay can break whenever `agy` or Code Assist changes.
-> Upstream removed it for this reason and runs Antigravity through `acp` instead.
+Lets Ultimate's agents hand a whole task to Google's Antigravity agent, the unmodified `agy -p` CLI, and get its result back as an input.
 
-Antigravity is an experimental provider that runs the models of the user's Antigravity CLI (`agy`) login as normal
-Ultimate models, with a setup panel and no in-app login.
+Install the Antigravity CLI and run `agy` once interactively to log in, then enable `antigravity` in the Extensions tab.
+An agent gets the deferred `antigravity` tool when its definition names it: `addTools: [antigravity]` in an overlay
+(this repository's `.ultimate/agents/` gives it to @ultimate and coordinators) or in its `tools` list.
 
-It is off by default; turn it on with `antigravity` in `extensions.enable`. With `agy` missing or signed out, it shows
-no models. It shares `agy`'s login and `ULTIMATE_AGY_COMMAND` with `acp`, so both use whichever account `agy` is signed
-into.
+## The `antigravity` tool
 
-## Setup
+`antigravity { task, conversation?, wait? }` starts an `antigravity.run` task on the root that runs, in the caller's
+working directory and its own process group:
 
-Install the Antigravity CLI and sign in once in a terminal (`agy`). Open **Antigravity setup…** in the command palette
-and refresh status. Once `agy models` lists models, pick one in the model picker, an agent definition or a family:
-the same ids `agy models` prints, under the provider `antigravity` (for example `antigravity/gemini-3.8-flash-high`).
-A model Google adds to the account later shows up after a refresh, without a code change.
+```sh
+agy -p <task> --output-format stream-json --dangerously-skip-permissions [--conversation <id>]
+```
 
-## How a turn runs
+That is all Ultimate passes: no system prompt, tools, MCP servers, model choice or transcript. agy stays the agent with
+its own tools, model, settings and history, which Google's terms (December 1, 2026, §6) permit for a harness calling
+the unmodified CLI as a tool or subagent. The login stays inside agy; Ultimate never reads it. Every tool permission is
+granted, so agy can change and run anything in that directory: call it from a worktree when it should edit files.
 
-Pi keeps the loop, the tools, the history, approvals and durability, as for any model; Antigravity only answers the
-model call.
+The result is one `antigravity.result` input (`whenBusy: 'steer'`) to the caller: agy's terminal status (`SUCCESS`,
+`ERROR`, …), its answer, its conversation id (pass it as `conversation` to continue), the error and how to fix it,
+duration, total tokens and the log (`<home>/antigravity/<run>.log`, the raw stream and stderr). Concluded conversations
+get nothing. Without `wait` the tool returns at once; with `wait: true` it blocks until the run ends or a steer.
 
-- Antigravity models use pi-ai's `google-generative-ai` API with a loopback relay as their base URL.
-- For each model call the relay starts `agy -p` with `CLOUD_CODE_URL` pointing back at itself. It passes `agy`'s setup
-  calls through to Google's Code Assist endpoint (`https://daily-cloudcode-pa.googleapis.com`), takes `agy`'s first
-  agent request, replaces its model and request (contents, system instruction, tools, generation config) with Pi's,
-  and streams it upstream with `agy`'s own headers and session metadata. Code Assist's `{response}` stream frames
-  are unwrapped back to the Gemini API's shape.
-- `agy` itself gets a finished one-word answer, so it never runs a tool, then is stopped.
-- Model discovery runs `agy models` through the same relay and reads the limits Code Assist reports for each model.
+A restart stops a running agy and never starts it again, since a second run would repeat its edits. The run is
+delivered as `interrupted` with agy's conversation id when agy had printed it.
 
-`ULTIMATE_AGY_COMMAND` selects the executable (default `agy`).
+## Telemetry
 
-## Credentials and terms
+Antigravity's "Enable Telemetry" is saved with the Google account, not in agy's `settings.json`, so Ultimate cannot
+read or set it. While it is on, Google may use the tasks and the code agy reads for training (terms §3, §5). Turn it
+off in agy's `/config`. The tool description and each result card say so.
 
-`agy` owns its login. The relay never stores, logs or copies its tokens: they pass through in memory for the one
-request they sign. Status exposes only whether `agy` is installed and signed in, and its model names.
+## Sharing
 
-Tests: `extensions/antigravity/test/relay.test.ts`, against a fake `agy` and a fake Code Assist endpoint.
+Only one person's entitlement may be used. `acp` refuses actions from any Tailscale login other than the machine
+owner's; this tool runs for whoever is behind the agent that calls it, so don't enable it on an instance others drive.
+
+`ULTIMATE_AGY_COMMAND` overrides the executable (defaults to `agy`). Tests use a fake agy.

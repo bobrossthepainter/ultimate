@@ -104,6 +104,7 @@ interface Draft {
   preservedDenyTools: string[]
   skills: string[] | null
   resident: boolean
+  chapters: NonNullable<DefinitionFields['chapters']>
   isolate: 'none' | 'worktree'
   fast: boolean
   summaries: boolean
@@ -120,6 +121,7 @@ const draftOf = (definition?: Shown['definition'], name = ''): Draft => ({
   preservedDenyTools: definition?.denyTools ?? [],
   skills: definition?.skills ?? null,
   resident: definition?.resident ?? false,
+  chapters: definition?.chapters ?? 'continue',
   isolate: definition?.isolate ?? 'none',
   fast: definition?.fast ?? false,
   summaries: definition?.summaries ?? true,
@@ -145,6 +147,7 @@ const frontmatterOf = (draft: Draft): DefinitionFields => {
     ...(denyTools.length ? { denyTools } : {}),
     ...(draft.skills ? { skills: [...draft.skills] } : {}),
     resident: draft.resident,
+    ...(draft.chapters === 'fresh' ? { chapters: draft.chapters } : {}),
     ...(draft.isolate === 'worktree' ? { isolate: 'worktree' } : {}),
     ...(draft.fast ? { fast: true } : {}),
     ...(draft.summaries ? {} : { summaries: false }),
@@ -538,10 +541,23 @@ function DefinitionForm(props: {
           <ToggleField
             label="Standing agent"
             text="Available by name"
-            hint="One conversation per project, addressed by @name. Its isolate setting is ignored."
+            hint="One conversation per chapter, addressed by @name. Its isolate setting is ignored."
             value={draft.resident}
             onChange={(resident) => set({ resident })}
           />
+          <Show when={draft.resident}>
+            <Field label="New chapter">
+              <Segmented
+                label="New chapter"
+                onChange={(chapters) => set({ chapters })}
+                options={[
+                  { value: 'continue', label: 'Continue with a recap' },
+                  { value: 'fresh', label: 'Start fresh' },
+                ]}
+                value={draft.chapters}
+              />
+            </Field>
+          </Show>
           <ToggleField
             label="Automatic summaries"
             text="Title and reply activity"

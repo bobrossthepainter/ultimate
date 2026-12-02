@@ -713,7 +713,7 @@ export default {
           /^(node:)?child_process$|^execa(?:\/|$)|(^|\/)lib\/(exec|spawn)\.ts$/.test(source)
             ? true
             : /(^|\/)lib\/process-group\.ts$/.test(source)
-              ? ['spawnGroup', 'runGroup']
+              ? ['spawnGroup']
               : /(^|\/)lib\/git\.ts$/.test(source)
                 ? ['git']
                 : undefined

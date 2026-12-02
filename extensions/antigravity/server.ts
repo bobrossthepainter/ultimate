@@ -1,275 +1,281 @@
-import { createProvider, renderSystemMessageUpdate } from '@earendil-works/pi-ai'
-import type { Message, Model, ProviderStreams, TranscriptContext } from '@earendil-works/pi-ai'
-import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generative-ai.lazy'
-import { defineExtension } from '@earendil-works/pi-durable'
+import { createWriteStream } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { withCancel } from '@earendil-works/chord/context'
+import { bool, obj, opt, str } from '@earendil-works/pi-schema'
+import {
+  defineExtension,
+  defineTask,
+  defineTool,
+  ROOT_CONVERSATION_ID,
+} from '@earendil-works/pi-durable'
+import type { ConversationId, Tx } from '@earendil-works/pi-durable'
+import { meansNone } from '../../lib/errors.shared.ts'
+import { formatDuration } from '../../lib/format.shared.ts'
+import { runGroup, spawnGroup, sweepPidFiles } from '../../lib/process-group.ts'
+import { watchSteer } from '../../lib/steer.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { implementAction } from '../../lib/actions.ts'
-import { rebuiltOnOpen, inProcess, isMissing, settled } from '../../lib/errors.shared.ts'
-import { spawn } from '../../lib/spawn.ts'
-import { startRelay } from './relay.ts'
-import type { Discovery, Relay, RunAgy } from './relay.ts'
-import { StatusAction } from './refs.ts'
+import { ConversationsApi } from '../conversations/api.ts'
+import { AntigravityResultEntry } from './refs.ts'
+import type { AntigravityResult as Result } from './refs.ts'
 
-const PROVIDER_ID = 'antigravity'
-const RELAY_ON_DISPATCH = 'relay://antigravity'
-const LOOPBACK = '127.0.0.1'
-const NOT_INSTALLED: Discovery = { available: false, loggedIn: false, models: [] }
+const command = () => process.env.ULTIMATE_AGY_COMMAND || 'agy'
+const telemetry =
+  "Antigravity's telemetry is an account setting (agy's /config); while it is on, Google may use the task and the code agy reads for training."
 
-export const runAgy: RunAgy = (args, env, signal) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.env.ULTIMATE_AGY_COMMAND || 'agy', args, {
-      cwd: process.env.HOME,
-      env: { ...process.env, ...env },
-      stdio: ['ignore', 'pipe', 'ignore'],
-      signal,
-      killSignal: 'SIGKILL',
-    })
-    let stdout = ''
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => (stdout += chunk))
-    child.once('error', (error) =>
-      signal.aborted ? resolve({ code: null, stdout }) : reject(error),
-    )
-    child.once('close', (code) => resolve({ code, stdout }))
-  })
+type Input = { task: string; cwd: string; conversation?: string; caller: ConversationId }
+type State = { phase: 'run'; conversation?: string } | { phase: 'deliver'; result: Result }
 
-export function noProxyWithLoopback(env: NodeJS.ProcessEnv): string | undefined {
-  if (!env.HTTP_PROXY && !env.http_proxy) return undefined
-  const effective = env.no_proxy ?? env.NO_PROXY ?? ''
-  if (effective === '*') return undefined
-  const hosts = effective.split(/[,\s]+/).filter(Boolean)
-  return hosts.includes(LOOPBACK) ? undefined : [...hosts, LOOPBACK].join(',')
-}
-
-function keepLoopbackOffProxies() {
-  const value = noProxyWithLoopback(process.env)
-  if (value === undefined) return
-  process.env[process.env.no_proxy === undefined ? 'NO_PROXY' : 'no_proxy'] = value
-}
-
-type Cost = Model<'google-generative-ai'>['cost']
-
-const FREE: Cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-const SOURCE_PROVIDERS = ['google', 'anthropic', 'openai']
-const EFFORT_SUFFIX = /-(?:minimal|low|medium|high|xhigh)$/
-
-export function officialCost(
-  id: string,
-  getModel: (provider: string, id: string) => { cost: Cost } | undefined,
-): Cost {
-  const base = id.replace(EFFORT_SUFFIX, '')
-  for (const provider of SOURCE_PROVIDERS) {
-    const official = getModel(provider, base)
-    if (official) return official.cost
-  }
-  return FREE
-}
-
-function modelOf(found: Discovery['models'][number], cost: Cost): Model<'google-generative-ai'> {
-  const info = found.info
-  return {
-    id: found.id,
-    name: `${found.name} (Antigravity)`,
-    api: 'google-generative-ai',
-    provider: PROVIDER_ID,
-    baseUrl: RELAY_ON_DISPATCH,
-    reasoning: info?.supportsThinking ?? true,
-    input: info?.supportsImages === false ? ['text'] : ['text', 'image'],
-    cost,
-    contextWindow: info?.maxTokens ?? 1_048_576,
-    maxTokens: info?.maxOutputTokens ?? 65_536,
+type Event = {
+  event?: string
+  conversation_id?: string
+  result?: {
+    conversation_id?: string
+    status?: string
+    response?: string
+    error?: string
+    usage?: { total_tokens?: number }
   }
 }
 
-export function withPromptUpdatesInPlace(context: TranscriptContext): TranscriptContext {
-  const messages: Message[] = []
-  let held: Message[] = []
-  const awaited = new Set<string>()
-  const release = () => {
-    if (awaited.size === 0) messages.push(...held.splice(0))
+const parse = (line: string): Event | undefined => {
+  if (!line.trim().startsWith('{')) return undefined
+  try {
+    return JSON.parse(line) as Event
+  } catch (error) {
+    return meansNone(error)
   }
-  for (const [index, message] of context.messages.entries()) {
-    if (message.role === 'system' && index > 0) {
-      const { toolsAdded, toolsRemoved, timestamp } = message
-      if (toolsAdded?.length || toolsRemoved?.length)
-        messages.push({ role: 'system', content: '', toolsAdded, toolsRemoved, timestamp })
-      const update = renderSystemMessageUpdate(message)
-      if (update) held.push({ role: 'user', content: update, timestamp })
-      release()
-      continue
+}
+
+export function agyArgs(task: string, conversation?: string) {
+  return [
+    '-p',
+    task,
+    '--output-format',
+    'stream-json',
+    '--dangerously-skip-permissions',
+    ...(conversation ? ['--conversation', conversation] : []),
+  ]
+}
+
+const content = (result: Result) =>
+  [
+    `Antigravity run ${result.run} ${result.status} in ${formatDuration(result.ms)}${result.tokens === undefined ? '' : `, ${result.tokens} tokens`}${result.conversation ? ` (agy conversation ${result.conversation}; pass it as \`conversation\` to continue)` : ''}.`,
+    `Log: ${result.log}`,
+    ...(result.error ? [`Error: ${result.error}`] : []),
+    result.response ? `Response:\n${result.response}` : '(no response)',
+  ].join('\n')
+
+export default function antigravity(
+  host: Pick<ExtensionHost, 'harness' | 'home' | 'need' | 'notice' | 'onOpen'>,
+) {
+  const directory = join(host.home, 'antigravity')
+  host.onOpen(() =>
+    sweepPidFiles(directory, (name) => name.startsWith(`${process.pid}-`)).catch((error: unknown) =>
+      host.notice(`Stopping Antigravity runs an earlier Ultimate left: ${String(error)}`),
+    ),
+  )
+  const concludedWithOwners = async (tx: Tx, conversation: ConversationId) => {
+    const ended = await host.need(ConversationsApi).concludedIn(tx)
+    for (let id: ConversationId | undefined = conversation; id !== undefined;) {
+      if (ended.has(id)) return true
+      id = (await tx.conversation(id))?.owner?.conversationId
     }
-    if (message.role === 'assistant' || message.role === 'user') {
-      awaited.clear()
-      messages.push(...held.splice(0))
-    }
-    messages.push(message)
-    if (message.role === 'assistant')
-      for (const part of message.content) if (part.type === 'toolCall') awaited.add(part.id)
-    if (message.role === 'toolResult') {
-      awaited.delete(message.toolCallId)
-      release()
-    }
+    return false
   }
-  messages.push(...held)
-  return { ...context, messages }
-}
 
-function keepingPromptPrefix(api: ProviderStreams): ProviderStreams {
-  return {
-    stream: (model, context, options) =>
-      api.stream(model, withPromptUpdatesInPlace(context), options),
-    streamSimple: (model, context, options) =>
-      api.streamSimple(model, withPromptUpdatesInPlace(context), options),
-  }
-}
-
-type Probe = { result: Promise<Discovery>; waiters: number; stop: AbortController }
-
-function facetState() {
-  let relay: Promise<Relay> | undefined
-  let probe: Probe | undefined
-  let closed = false
-  const state = {
-    last: undefined as Discovery | undefined,
-    relay() {
-      if (closed) throw new Error('Antigravity is disabled')
-      keepLoopbackOffProxies()
-      return (relay ??= startRelay(runAgy))
-    },
-    async discover(signal: AbortSignal): Promise<Discovery> {
-      signal.throwIfAborted()
-      const current = (probe ??= startProbe())
-      current.waiters++
-      const left = Promise.withResolvers<never>()
-      const leave = () => left.reject(signal.reason)
-      signal.addEventListener('abort', leave, { once: true })
-      try {
-        return await Promise.race([current.result, left.promise])
-      } finally {
-        signal.removeEventListener('abort', leave)
-        if (--current.waiters === 0 && signal.aborted) {
-          current.stop.abort()
-          if (probe === current) probe = undefined
+  const Run = defineTask<Input, State, string>({
+    name: 'antigravity.run',
+    version: 1,
+    initial: () => ({ phase: 'run' }),
+    phases: {
+      run: async (task, runtime, context) => {
+        const run = String(runtime.taskId)
+        const { input } = task
+        const log = join(directory, `${run}.log`)
+        const base = { run, task: input.task, cwd: input.cwd, log }
+        const deliver = (result: Result) =>
+          runtime.commit(
+            () => ({ status: 'running', checkpoint: { phase: 'deliver', result } }),
+            context,
+          )
+        const startedAt = await runtime.memo('started', Date.now(), context)
+        if (await runtime.memo<boolean>('spawned', context)) {
+          const known = task.state.checkpoint.conversation ?? input.conversation
+          return deliver({
+            ...base,
+            status: 'interrupted',
+            ...(known ? { conversation: known } : {}),
+            response: '',
+            error: `Ultimate restarted while agy was working, so the run was stopped and not repeated; it may have left partial changes in ${input.cwd}.${known ? ' Call antigravity again with this conversation to continue it.' : ''}`,
+            ms: Date.now() - startedAt,
+          })
         }
-      }
-    },
-    async close(finishActiveTurns: boolean) {
-      closed = true
-      const abandoned = probe
-      probe = undefined
-      if (abandoned && !finishActiveTurns) abandoned.stop.abort()
-      if (abandoned) await settled(abandoned.result)
-      state.last = undefined
-      await (await relay)?.close({ finishActiveTurns })
-    },
-  }
-  function startProbe(): Probe {
-    const stop = new AbortController()
-    const current: Probe = { waiters: 0, stop, result: Promise.resolve(NOT_INSTALLED) }
-    current.result = state
-      .relay()
-      .then((open) => open.discover(stop.signal))
-      .catch((error: unknown) => {
-        if (isMissing(error)) return NOT_INSTALLED
-        throw error
-      })
-      .then((found) => {
-        if (!closed && !stop.signal.aborted) state.last = found
-        return found
-      })
-      .finally(() => {
-        if (probe === current) probe = undefined
-      })
-    inProcess('a probe nobody waits for any more ends with its relay', settled(current.result))
-    return current
-  }
-  return state
-}
-
-const facets = new WeakMap<ExtensionHost, ReturnType<typeof facetState>>()
-
-export default function antigravity(host: ExtensionHost) {
-  const state = facetState()
-  const provider = createProvider({
-    id: PROVIDER_ID,
-    name: 'Antigravity (Experimental)',
-    auth: {
-      apiKey: {
-        name: 'Antigravity login',
-        async check({ signal }) {
-          const found = state.last ?? (await state.discover(signal))
-          return found.loggedIn ? { type: 'oauth', source: 'Antigravity CLI' } : undefined
-        },
-        async resolve({ signal }) {
-          signal.throwIfAborted()
-          const relay = await state.relay()
-          return { auth: { apiKey: relay.key, baseUrl: relay.url }, source: 'Antigravity CLI' }
-        },
+        await runtime.memo('spawned', true, context)
+        await mkdir(directory, { recursive: true })
+        const out = createWriteStream(log)
+        const closed = new Promise<void>((done) => out.once('close', done))
+        let logFailed: string | undefined
+        out.on('error', (error) => {
+          logFailed ??= `Writing the log ${log} failed: ${error.message}`
+        })
+        const write = (text: string) => {
+          if (!logFailed) out.write(text)
+        }
+        let checkpointFailed: unknown
+        let partial = ''
+        let stderr = ''
+        let last: Event['result']
+        let conversation = input.conversation
+        let recorded: Promise<void> = Promise.resolve()
+        const onLine = (line: string) => {
+          const event = parse(line)
+          if (event?.event === 'init' && event.conversation_id && !conversation) {
+            conversation = event.conversation_id
+            const id = conversation
+            recorded = runtime
+              .commit(
+                () => ({ status: 'running', checkpoint: { phase: 'run', conversation: id } }),
+                context,
+              )
+              .then(meansNone, (error: unknown) => {
+                checkpointFailed = error
+              })
+          }
+          if (event?.event === 'result') last = event.result
+        }
+        let exitCode = 1
+        let spawnError: string | undefined
+        try {
+          exitCode = (
+            await runGroup(command(), agyArgs(input.task, input.conversation), {
+              cwd: input.cwd,
+              pidFile: join(directory, `${process.pid}-${run}.pid`),
+              signal: runtime.signal,
+              onStderr: (text) => {
+                write(text)
+                stderr = (stderr + text).slice(-4000)
+              },
+              onOutput: (text) => {
+                write(text)
+                const lines = (partial + text).split('\n')
+                partial = lines.pop()!
+                for (const line of lines) onLine(line)
+              },
+              start: (cwd, program, args, options) =>
+                spawnGroup(program, args, { ...options, cwd }),
+            })
+          ).code
+          onLine(partial)
+        } catch (error) {
+          runtime.signal.throwIfAborted()
+          spawnError = String(error)
+        } finally {
+          out.end()
+          await closed
+          await recorded
+        }
+        if (checkpointFailed) throw checkpointFailed
+        const tail = stderr.trim().split('\n').slice(-10).join('\n')
+        const failure =
+          exitCode === 127 || /ENOENT/.test(spawnError ?? '')
+            ? `\`${command()}\` was not found: install the Antigravity CLI and log in by running \`agy\` once.`
+            : /authentication required/i.test(`${last?.error ?? ''}\n${stderr}`)
+              ? 'agy is not logged in: run `agy` once interactively to log in, then call antigravity again.'
+              : spawnError ||
+                (exitCode !== 0 || !last
+                  ? `agy exited ${exitCode}: ${last?.error || tail || 'no output'}. Its full output is in ${log}; fix the cause it names and call antigravity again${conversation ? ' with this conversation to continue' : ''}.`
+                  : last.error)
+        const error = [failure, logFailed].filter(Boolean).join('\n') || undefined
+        const tokens = last?.usage?.total_tokens
+        return deliver({
+          ...base,
+          status: last?.status ?? 'failed',
+          ...(last?.conversation_id || conversation
+            ? { conversation: last?.conversation_id || conversation }
+            : {}),
+          response: last?.response ?? '',
+          ...(error ? { error } : {}),
+          exitCode,
+          ms: Date.now() - startedAt,
+          ...(tokens === undefined ? {} : { tokens }),
+        })
+      },
+      deliver: async (task, runtime, context) => {
+        const { result } = task.state.checkpoint
+        const { caller } = task.input
+        const handle = await runtime.conversation(caller, context)
+        await runtime.commit(async (tx) => {
+          if (handle && !(await concludedWithOwners(tx, caller)))
+            await handle.admit(tx, {
+              type: 'input',
+              requestId: `antigravity:${result.run}`,
+              whenBusy: 'steer',
+              entry: { kind: AntigravityResultEntry.kind, data: result },
+              content: content(result),
+            })
+          return { status: 'terminal', outcome: { status: 'completed', result: result.status } }
+        }, context)
       },
     },
-    models: [],
-    async fetchModels({ signal, force }) {
-      const found = (!force && state.last) || (await state.discover(signal))
-      if (!found.loggedIn) return []
-      const catalog = host.modelRuntime
-      return found.models.map((model) =>
-        modelOf(
-          model,
-          officialCost(model.id, (source, id) => catalog.getModel(source, id)),
-        ),
+    abort: (_task, runtime, context) =>
+      runtime.commit(
+        () => ({ status: 'terminal', outcome: { status: 'aborted' } }) as const,
+        context,
+      ),
+  })
+
+  const tool = defineTool({
+    name: 'antigravity',
+    deferred: true,
+    description: `Hand a whole task to Google's Antigravity agent: runs the unmodified \`agy -p <task>\` (all its tool permissions granted) in your working directory as a durable background run. agy works with its own tools, model and history; it sees only the task text, so write it self-contained. It returns at once and the result (agy's status, its answer, its conversation id) arrives as your next input; wait: true blocks until it ends or a steering message arrives. Pass conversation to continue an earlier agy conversation. A restart stops a run and never repeats it. Call it from a worktree when agy should change files. ${telemetry}`,
+    parameters: obj({
+      task: str({ description: 'The task for agy, self-contained' }),
+      conversation: opt(str({ description: 'An agy conversation id to continue' })),
+      wait: opt(bool({ description: 'Block until the run ends or a steering message arrives' })),
+    }),
+    async execute({ task: text, conversation, wait }, api, context) {
+      if (!text.trim()) throw new Error('Give agy a task')
+      if (!api.env) throw new Error('No execution environment is configured')
+      const caller = api.conversationId
+      const task = await api.commit(
+        (tx) =>
+          tx.createTask(
+            Run,
+            { task: text, cwd: api.env!.cwd, caller, ...(conversation ? { conversation } : {}) },
+            {
+              conversationId: ROOT_CONVERSATION_ID,
+              ownership: { kind: 'conversation' },
+              background: true,
+            },
+          ),
+        context,
+      )
+      const reply = (line: string) => ({ output: [{ type: 'text' as const, text: line }] })
+      if (!wait)
+        return reply(
+          `Antigravity run ${task} started. Its result arrives as your next input; keep working or end your turn.`,
+        )
+      const { context: waiting, cancel } = withCancel(context)
+      const stopSteer = await watchSteer(api, context, () =>
+        cancel(new Error('Released by a steering message')),
+      )
+      try {
+        await api.waitForTask(task, waiting)
+      } catch (error) {
+        if (context.abortSignal?.aborted || !waiting.abortSignal?.aborted) throw error
+      } finally {
+        await stopSteer()
+      }
+      const record = await api.getTask(task, context)
+      const outcome = record?.state.status === 'terminal' ? record.state.outcome : undefined
+      return reply(
+        outcome
+          ? `Finished: ${outcome.status === 'completed' ? outcome.result : outcome.status}, the result follows`
+          : 'Released by a steer; the result arrives as an input when the run ends',
       )
     },
-    api: keepingPromptPrefix(googleGenerativeAIApi()),
   })
 
-  host.onClose(async () => {
-    const replaced = host.modelRuntime.getRegisteredNativeProvider(PROVIDER_ID) !== provider
-    facets.delete(host)
-    if (!replaced) host.modelRuntime.unregisterProvider(PROVIDER_ID)
-    if (!replaced) return state.close(false)
-    inProcess(
-      'the replaced relay finishes its turns in this process, then stops',
-      state
-        .close(true)
-        .catch((error: unknown) =>
-          host.notice(`Closing the replaced Antigravity relay failed: ${String(error)}`),
-        ),
-    )
-  })
-  host.modelRuntime.registerNativeProvider(provider)
-  facets.set(host, state)
-  host.onOpen(async () => {
-    rebuiltOnOpen(
-      'Antigravity model discovery runs again on the next open',
-      host.modelRuntime
-        .refresh({ allowNetwork: true, providers: [PROVIDER_ID] })
-        .then((refreshed) => {
-          const error = refreshed.errors.get(PROVIDER_ID)
-          if (error) host.notice(`Antigravity model discovery failed: ${String(error)}`)
-        }),
-    )
-  })
-
-  return defineExtension({ name: 'antigravity' })
-}
-
-export const actions = {
-  status: implementAction(StatusAction, async (_args, { host, signal }) => {
-    const state = facets.get(host)
-    if (!state) throw new Error('Antigravity is not loaded')
-    state.last = undefined
-    const found = await state.discover(signal)
-    const refreshed = await host.modelRuntime.refresh({
-      allowNetwork: true,
-      providers: [PROVIDER_ID],
-      signal,
-    })
-    if (refreshed.aborted || refreshed.errors.has(PROVIDER_ID))
-      throw new Error('Antigravity status refresh failed')
-    return {
-      available: found.available,
-      loggedIn: found.loggedIn,
-      models: found.loggedIn ? found.models.map((model) => model.name) : [],
-    }
-  }),
+  return defineExtension({ name: 'antigravity', tasks: [Run], tools: [tool] })
 }
