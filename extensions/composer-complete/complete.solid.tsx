@@ -30,15 +30,16 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
     const match = menu.getMatch()
     if (match?.trigger !== '#' || loaded === match.query) return
     event.preventDefault()
-    event.stopPropagation()
     const best = conversationSuggestions(conversations(), match.query)[0]
     if (best) menu.insert(insert(best))
     else menu.close()
   }
   const onEditorKey = (event: KeyboardEvent) => {
-    if (event.target !== props.editor || event.isComposing) return
+    if (event.target !== props.editor || event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape' && !menu.isOpen()) menu.close()
-    if ((event.key === 'Enter' || event.key === 'Tab') && menu.isOpen()) acceptCurrent(event)
+    const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+    const accepts = (event.key === 'Enter' || event.key === 'Tab') && plain
+    if (accepts && !event.defaultPrevented && menu.isOpen()) acceptCurrent(event)
   }
   const closeForComposition = (event: CompositionEvent) => {
     if (event.target === props.editor) menu.close()
@@ -65,6 +66,9 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   return (
     <TriggerMenu
       controller={menu}
+      onOpenChange={(open) => {
+        if (!open) loaded = undefined
+      }}
       editor={textFieldAdapter(props.editor)}
       shortcut=""
       triggers={triggers()}
