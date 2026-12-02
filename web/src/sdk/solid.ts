@@ -70,6 +70,7 @@ export {
 export {
   AnswerSpeaker,
   codeBlockRenderers,
+  ComposerCompletion,
   ComposerPlaceholder,
   ComposerRedirect,
   composerRenderers,

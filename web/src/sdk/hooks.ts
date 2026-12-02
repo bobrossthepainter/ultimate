@@ -144,11 +144,12 @@ export type {
 } from './types.ts'
 /**
  * The points the core reads: a run's start, the parked runs, a message's reference, the upload target, the empty
- * transcript, the transcript's marks, the composer's placeholder and talk shortcut, a conversation's kind, a final answer's speaker and where
+ * transcript, the transcript's marks, the composer's completion, placeholder and talk shortcut, a conversation's kind, a final answer's speaker and where
  * an error card sends its report.
  */
 export {
   AnswerSpeaker,
+  ComposerCompletion,
   ComposerPlaceholder,
   ConversationKind,
   Dictation,

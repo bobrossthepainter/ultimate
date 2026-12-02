@@ -9,6 +9,7 @@ import { Kbd } from '@/components/ui/kbd.solid.tsx'
 import {
   api,
   column,
+  ComposerCompletion,
   ComposerPlaceholder,
   ComposerRedirect,
   composerRenderers,
@@ -38,6 +39,7 @@ import {
   useAllProvided,
   useProvided,
 } from '../sdk/contribution.solid.tsx'
+import { Provided } from '../sdk/parts.solid.tsx'
 import { useExternal } from '../sdk/page.ts'
 import { splitAttachments } from './attachments.ts'
 import { ContributionError } from './contribution-error.solid.tsx'
@@ -261,6 +263,7 @@ function ComposerEditor(props: { dock?: boolean }) {
   const recallable = createMemo(() => inbox().some((item) => isUserPrompt(item, login())))
   const draft = createMemo(() => getDraft(id()))
   const [placeholder, setPlaceholder] = createSignal<string>()
+  const [editor, setEditor] = createSignal<HTMLTextAreaElement>()
   const talk = useProvided(DictationShortcut, () => null)
   const models = useModels()
   const viewport = useViewport()
@@ -358,6 +361,9 @@ function ComposerEditor(props: { dock?: boolean }) {
         )}
       </Show>
       <Inbox items={inbox()} />
+      <Show when={editor()} keyed>
+        {(field) => <Provided input={{ editor: field }} last point={ComposerCompletion} />}
+      </Show>
       <PromptBox
         actions={
           <Show when={busy()}>
@@ -401,6 +407,7 @@ function ComposerEditor(props: { dock?: boolean }) {
           (busy() ? 'Steer the run, or queue a follow-up…' : idlePlaceholder())
         }
         ready={target()?.ready}
+        ref={setEditor}
         running={busy()}
         followUp={!target()}
         sendTitle={busy() && !target() ? 'Steer (Enter) · hold to queue a follow-up' : undefined}

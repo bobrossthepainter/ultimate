@@ -82,7 +82,8 @@ function ComposerFrame(props: SolidComposerProps) {
       : outer(),
   )
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!active() || !(event.target instanceof HTMLTextAreaElement)) return
+    if (!active() || event.defaultPrevented || !(event.target instanceof HTMLTextAreaElement))
+      return
     const popup = event.target.getAttribute('aria-expanded') === 'true'
     if (!togglesSideMode(event, popup)) return
     event.preventDefault()
