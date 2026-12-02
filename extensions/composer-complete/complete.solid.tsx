@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For } from 'solid-js'
+import { createMemo, For } from 'solid-js'
 import {
   textFieldAdapter,
   TriggerMenu,
@@ -18,7 +18,6 @@ const insert = (item: { value: string }) => `${item.value} `
 export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const system = useSystem()
   const conversations = useConversations()
-  const [query, setQuery] = createSignal('')
   const triggers = createMemo((): TriggerDefinition[] => [
     {
       char: '/',
@@ -28,19 +27,10 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       insert,
     },
     { char: '@', items: agentSuggestions(conversations()), insert },
-    {
-      char: '#',
-      items: conversationSuggestions(conversations(), query()),
-      filter: false,
-      insert,
-    },
+    { char: '#', items: conversationSuggestions(conversations()), insert },
   ])
   return (
-    <TriggerMenu
-      editor={textFieldAdapter(props.editor)}
-      onQueryChange={(next) => setQuery(next)}
-      triggers={triggers()}
-    >
+    <TriggerMenu editor={textFieldAdapter(props.editor)} triggers={triggers()}>
       <TriggerMenuContent
         align="start"
         class="max-h-[min(18rem,var(--available-height))] w-[min(26rem,calc(100vw-1rem))] font-mono text-[12px]"

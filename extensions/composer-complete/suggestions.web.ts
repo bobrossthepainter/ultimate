@@ -9,7 +9,7 @@ export type Suggestion = {
   description: string
 }
 
-const shown = 30
+const shown = 50
 
 export function skillSuggestions(
   skills: readonly { name: string; description: string; scope: string }[],
@@ -17,7 +17,7 @@ export function skillSuggestions(
   return skills.map((skill) => ({
     value: `/skill:${skill.name}`,
     label: skill.name,
-    keywords: [`skill:${skill.name}`, skill.description],
+    keywords: [`skill:${skill.name}`],
     name: `/skill:${skill.name}`,
     hint: skill.scope,
     description: skill.description,
@@ -40,24 +40,14 @@ const lastActive = (row: ConversationSummary) => Math.max(row.inputAt ?? 0, row.
 
 export function conversationSuggestions(
   conversations: readonly ConversationSummary[],
-  query: string,
 ): Suggestion[] {
-  const needle = query.toLowerCase()
   return conversations
-    .filter(
-      (row) =>
-        String(row.id).startsWith(needle) || (row.title ?? '').toLowerCase().includes(needle),
-    )
-    .toSorted(
-      (a, b) =>
-        Number(String(b.id).startsWith(needle)) - Number(String(a.id).startsWith(needle)) ||
-        lastActive(b) - lastActive(a) ||
-        b.id - a.id,
-    )
+    .toSorted((a, b) => lastActive(b) - lastActive(a) || b.id - a.id)
     .slice(0, shown)
     .map((row) => ({
       value: `#${row.id}`,
       label: `${row.id}`,
+      keywords: row.title ? [row.title] : [],
       name: row.title ?? row.label ?? 'conversation',
       hint: `#${row.id}`,
       description: '',
