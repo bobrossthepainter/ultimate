@@ -169,19 +169,24 @@ it('Escape stops the run when a typed /word matches no skill and no list shows',
   expect(harness.posts.at(-1)?.path).toBe('/api/conversations/33/abort')
 })
 
-it('# finds an old conversation by its id among many newer ones', async () => {
+it('# inserts what the current text matches, also before the list catches up, and ranks a typed id first', async () => {
   const conversations = Array.from({ length: 80 }, (_, at) => ({
-    id: parseConversationId(100 + at),
+    id: parseConversationId(at === 0 ? 1 : 100 + at),
     title: `task ${at}`,
     busy: false,
     inputAt: at,
   }))
   harness.sources[0].send('conversations', conversations)
   const editor = await mount(34)
-  await type(editor, '#100')
-  await vi.waitFor(() => expect(options()).toEqual([expect.stringContaining('#100')]))
+  await type(editor, '#17')
+  await vi.waitFor(() => expect(options()[0]).toContain('#179'))
+  await type(editor, '0')
   await press(editor, 'Tab')
-  expect(getDraft(34).get().text).toBe('#100 ')
+  expect(getDraft(34).get().text).toBe('#170 ')
+  await type(editor, '#1')
+  await vi.waitFor(() => expect(options()[0]).toBe('task 0#1'))
+  await press(editor, 'Enter')
+  expect(getDraft(34).get().text).toBe('#170 #1 ')
 })
 
 it('offers suggestions in a composer that writes a new conversation’s first prompt', async () => {

@@ -9,8 +9,6 @@ export type Suggestion = {
   description: string
 }
 
-const shown = 50
-
 export function skillSuggestions(
   skills: readonly { name: string; description: string; scope: string }[],
 ): Suggestion[] {
@@ -34,20 +32,24 @@ export function agentSuggestions(standing: Readonly<Record<string, number>>): Su
   }))
 }
 
+const shown = 50
+
 const lastActive = (row: ConversationSummary) => Math.max(row.inputAt ?? 0, row.answerAt ?? 0)
+
+const idRank = (row: ConversationSummary, needle: string) =>
+  String(row.id) === needle ? 2 : String(row.id).startsWith(needle) ? 1 : 0
 
 export function conversationSuggestions(
   conversations: readonly ConversationSummary[],
   query: string,
 ): Suggestion[] {
   const needle = query.toLowerCase()
-  const exact = (row: ConversationSummary) => Number(String(row.id).startsWith(needle))
   return conversations
-    .filter(
-      (row) =>
-        String(row.id).startsWith(needle) || (row.title ?? '').toLowerCase().includes(needle),
+    .filter((row) => idRank(row, needle) || (row.title ?? '').toLowerCase().includes(needle))
+    .toSorted(
+      (a, b) =>
+        idRank(b, needle) - idRank(a, needle) || lastActive(b) - lastActive(a) || b.id - a.id,
     )
-    .toSorted((a, b) => exact(b) - exact(a) || lastActive(b) - lastActive(a) || b.id - a.id)
     .slice(0, shown)
     .map((row) => ({
       value: `#${row.id}`,
