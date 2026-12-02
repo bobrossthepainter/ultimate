@@ -348,3 +348,12 @@ so branches adding divergences in parallel do not edit the same lines.
   be suspended. Each upstream merge must re-check it against `agy` and relay changes (`agy -p`, `agy models`,
   `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
+
+### Composer autocomplete
+
+- Touches: `extensions/composer-complete/`, `web/src/components/ui/trigger-menu.solid.tsx` (kit wrapper of ui-sdk's
+  `TriggerMenu`), the `ComposerCompletion` web point in `web/src/sdk/types.ts` (exported from `hooks.ts` and
+  `solid.ts`) rendered by `web/src/app/composer.solid.tsx`, and a `defaultPrevented` guard in
+  `web/src/app/prompt-box.solid.tsx` and `extensions/side-chat/frame.solid.tsx`
+- Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer
+- Upstream: candidate (draft on the fork as `review/composer-complete`)
