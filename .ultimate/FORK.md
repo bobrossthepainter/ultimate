@@ -113,7 +113,11 @@ so branches adding divergences in parallel do not edit the same lines.
   `scutil` for this machine's own name and stays local; 2026-11-28 merge: upstream's `refFiles` in `lib/git.ts` takes the
   `Git` to run like `isolatable`, so `extensions/prompt/server.ts`'s clone-head memo reads through `exec.git`, and
   `lib/transcribe.ts`'s local `dictation.command` spawns on the machine running Ultimate, where the microphone's
-  recording is)
+  recording is; 2026-12-02 merge: `runGroup` in `lib/process-group.ts` takes upstream's `onStderr` beside the fork's
+  `start`, so callers name where it runs: upstream's `tester` extension runs its test commands and snapshot `git`
+  through `exec.start`/`exec.run`, the lander's stale-ref diff reads through `exec.git`, upstream's `antigravity` tool
+  starts `agy -p` with a local `spawnGroup` (host-local allowlist, like `acp`), and `lint/ultimate.ts` no longer bans
+  importing `runGroup`, which spawns only through the `start` it is given)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -260,7 +264,9 @@ so branches adding divergences in parallel do not edit the same lines.
   Caddy now names each routed project's origin, and the rail links there when the page's host matches; the dimmed
   label says "not served on this address". Since the 2026-11-29 merge (upstream's remote-machine rows) `links.web.ts`
   checks `current` and `machine` first, then loopback, then the served origin, then the tailnet port; the rail shows
-  upstream's "offline" beside the fork's label
+  upstream's "offline" beside the fork's label. Since the 2026-12-02 merge upstream's rail reads counts from the status
+  action instead of `MessagesApi`, so `server.ts` only wants `CaddyApi`, and the dimmed label sits beside upstream's
+  `waiting` count
 - Upstream: candidate (a generic "served origins" field any reverse proxy could fill)
 
 ### Usage extension
@@ -299,7 +305,7 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Upstream diagrams off
 
-- Touches: `shared/extension-api.ts` (`diagrams` in `defaultOff`, so every Ultimate on this code base starts with it
+- Touches: `shared/extension-api.ts` (`diagrams` in `defaultOff` beside upstream's `viewers`, so every Ultimate on this code base starts with it
   off; `extensions.enable` turns it back on)
 - Why: upstream's `diagrams` (Unicode box-art via `lovely-mermaid`) claims the same `mermaid` code blocks as the
   fork's SVG `extensions/mermaid`, which the user approved; one renderer per job. `lovely-mermaid` stays installed
@@ -309,7 +315,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Cloud identity for any Git host
 
 - Touches: `lib/project-identity.ts` (`remoteKey`; `projectIdentity` uses it, `projectKey`/`githubRepo` stay
-  GitHub-only), `test/cloud-identity.test.ts`, the "no Git host origin" wording in `extensions/cloud/`,
+  GitHub-only; since the 2026-12-02 merge it maps upstream's `github.com-<alias>` SSH host aliases to `github.com`),
+  `test/cloud-identity.test.ts`, the "no Git host origin" wording in `extensions/cloud/`,
   `extensions/dream/` and `scripts/restore.ts`
 - Why: projects whose origin is a Gitea/Forgejo or GitLab host get backed up as `<host>/<owner>/<repo>`; GitHub keys
   stay byte-identical
@@ -318,19 +325,24 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Worker on the lead family
 
 - Touches: `.ultimate/agents/worker.md` (`family: lead` in upstream's project overlay, 2026-11-26 merge; upstream
-  deleted the overlay in the 2026-11-29 merge, so the fork keeps it with only `family: lead`)
+  deleted the overlay in the 2026-11-29 merge, so the fork kept it with only `family: lead`; upstream re-added it
+  with a `skills:` list in the 2026-12-02 merge, which the fork keeps beside `family: lead`)
 - Why: the user runs workers on the lead family; this was an untracked local override until upstream began tracking
   the overlay file
 - Upstream: local-only
 
 ### Antigravity provider kept
 
-- Touches: `extensions/antigravity/` (restored from upstream's `fe1c9caa^`, its executable read from `acp`'s
-  `ULTIMATE_AGY_COMMAND`), `shared/extension-api.ts` (`antigravity` in `defaultOff`), `docs/settings.md`; the
-  host-local exec allowlist in `vite.config.ts` still names it
+- Touches: `extensions/antigravity-provider/` (restored from upstream's `fe1c9caa^`, its executable read from `acp`'s
+  `ULTIMATE_AGY_COMMAND`), `shared/extension-api.ts` (`antigravity-provider` in `defaultOff`), `docs/settings.md`;
+  the host-local exec allowlist in `vite.config.ts` names it. Since the 2026-12-02 merge upstream ships its own
+  `extensions/antigravity` (an `antigravity` tool that hands a whole task to the unmodified `agy -p`, which Google's
+  terms permit), so the fork's provider moved to the folder and extension name `antigravity-provider`; its model
+  provider id stays `antigravity`, so `antigravity/<model>` ids are unchanged. Turning it on takes
+  `antigravity-provider` in `extensions.enable`
 - Why: the user decided to keep running Gemini models from the `agy` login as normal Ultimate models (card 751,
   "Restore, separate account"). Wrapping `agy` this way is against Google's consumer terms, which is why upstream
   removed it; the user accepts that risk and runs it only with a separate Google account signed into `agy`, which can
   be suspended. Each upstream merge must re-check it against `agy` and relay changes (`agy -p`, `agy models`,
-  `CLOUD_CODE_URL`, Code Assist frames) and against `acp`, which shares the login
+  `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
