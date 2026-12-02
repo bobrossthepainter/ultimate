@@ -340,6 +340,14 @@ export const ComposerPlaceholder = definePoint<
   string | undefined
 >('ultimate.composerPlaceholder')
 /**
+ * Suggestions while typing in the composer's text box (`composer-complete` provides it: `/`, `@` and `#` completion).
+ * The provider gets the box's `textarea` as `editor`. A key it handles calls `preventDefault`, and the box leaves it
+ * alone: Enter does not send, ↑ does not recall. Nothing while nothing provides it.
+ */
+export const ComposerCompletion = definePoint<{ editor: HTMLTextAreaElement }, JSX.Element>(
+  'ultimate.composerCompletion',
+)
+/**
  * What conversation `conversation`'s transcript shows before its first message, in place of the core's card of repo,
  * model, extensions and host (`conversations` provides it: a standing agent's mark and title). Each provider gets the
  * rendering so far as `core` and returns it, wraps it or replaces it.

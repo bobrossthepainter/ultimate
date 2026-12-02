@@ -203,7 +203,8 @@ export function PromptBox(props: PromptBoxProps) {
   }
 
   function onKeyDown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
-    if (event.isComposing || (event.key === 'Escape' && escapeHeld())) return
+    if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && escapeHeld()))
+      return
     if (props.onKeyDown?.(event)) return
     if (event.key !== 'Enter' || event.shiftKey) return
     const touchReturnInsertsNewline =
