@@ -15,14 +15,17 @@ afterEach(async () => {
 async function context() {
   const home = await temp()
   cleanup.push(home)
-  return { host: { home }, signal: new AbortController().signal } as unknown as ActionContext
+  return {
+    host: { workHome: home },
+    signal: new AbortController().signal,
+  } as unknown as ActionContext
 }
 
 it('stores an uploaded file under the home by its bare name and returns its path', async () => {
   const ctx = await context()
   const data = Buffer.from('%PDF-1.7 report').toString('base64')
   const { path } = await actions.upload({ name: '../../etc/re`port.pdf', data }, ctx)
-  expect(dirname(dirname(path))).toBe(join(ctx.host.home, 'attachments'))
+  expect(dirname(dirname(path))).toBe(join(ctx.host.workHome, 'attachments'))
   expect(path.endsWith('/report.pdf')).toBe(true)
   expect(await readFile(path, 'utf8')).toBe('%PDF-1.7 report')
 })
@@ -40,9 +43,9 @@ it('removes uploads older than 30 days and keeps newer ones', async () => {
   const old = `${now - KEPT_MS - 1}-aaaa`
   const fresh = `${now - 1000}-bbbb`
   for (const name of [old, fresh])
-    await mkdir(join(host.home, 'attachments', name), { recursive: true })
-  await sweep(host.home, now)
-  expect(await readdir(join(host.home, 'attachments'))).toEqual([fresh])
+    await mkdir(join(host.workHome, 'attachments', name), { recursive: true })
+  await sweep(host.workHome, now)
+  expect(await readdir(join(host.workHome, 'attachments'))).toEqual([fresh])
 })
 
 it('references files in the prompt as lines the transcript reads back as chips', () => {

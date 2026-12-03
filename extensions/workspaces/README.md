@@ -11,7 +11,7 @@ empty folder isolatable (`git init` where needed, then an empty first commit) an
 first commit is a judgement for an agent; onboarding's Git card offers both.
 
 Each conversation has one record in the root `ultimate.workspaces` document. Its checkout is
-`<home>/worktrees/<conversationId>` on a branch named with the home hash and conversation id; a conversation started in
+`<work home>/worktrees/<conversationId>` on a branch named with the home hash and conversation id; a conversation started in
 a subfolder opens in the same subfolder of its checkout. Repositories whose tooling owns worktrees (monorepo tooling
 that must register each tree, a Git setup that refuses worktrees outside one folder) configure where and how they are
 made in the project's settings; all three keys are optional:
@@ -30,7 +30,7 @@ made in the project's settings; all three keys are optional:
 
 - `path`: where each checkout goes. `{name}` is `ult-<hash>-<conversationId>` (the lander's `ult-lander-<hash>`); the
   template must contain `{name}` and resolve to an absolute path (`~/` is expanded). Checkouts outside
-  `<home>/worktrees` are not counted in the disk stats.
+  `<work home>/worktrees` are not counted in the disk stats.
 - `add`: replaces `git worktree add`. It runs with `sh` in the source checkout, `{name}` and `{path}` filled in as
   single shell words, and must leave a worktree of the source registered at `{path}`; Ultimate then checks out the
   branch. After a failure or crash Ultimate clears the half-made checkout and runs it again, so it must be safe to
@@ -63,7 +63,7 @@ never races its own removal; recovery finishes interrupted removals and returns 
 `ready`.
 
 On open, a background pass releases concluded conversations' checkouts, then `sweep` removes clean checkouts in
-`<home>/worktrees` that no record knows (an earlier chapter made them), naming the others in a notice.
+`<work home>/worktrees` that no record knows (an earlier chapter made them), naming the others in a notice.
 
 ## Tool, actions and service
 
@@ -110,7 +110,7 @@ submission ends, its steps and outcome move to the root document's `results` (th
 
 For each submission it:
 
-1. Resets its detached checkout (`<home>/lander/<hash of source>`) to the target tip. With `lander.push` it fetches
+1. Resets its detached checkout (`<work home>/lander/<hash of source>`) to the target tip. With `lander.push` it fetches
    the remote branch and merges it when ahead.
 2. Merges the submitted tip; a conflict reports the conflicting paths. Setup then runs on the merged revision.
 3. Runs `lander.checks` in order. An entry is a check or an array of checks run concurrently; a check is a command or

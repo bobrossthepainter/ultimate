@@ -116,6 +116,7 @@ const starterLine = (
 type Host = Pick<
   ExtensionHost,
   | 'home'
+  | 'workHome'
   | 'ultimateRoot'
   | 'harness'
   | 'projectSettings'
@@ -143,18 +144,20 @@ export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
 
 export const checkPids = (home: string) => join(home, 'lander-checks')
-export const sweepChecks = async (home: string) => {
+export const sweepChecks = async (home: string, workHome: string) => {
   const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
   await sweepPidFiles(checkPids(home), isResumedProcessCheck)
-  const names = await readdir(checkTemp(home)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return []
-    throw error
-  })
-  for (const name of names)
-    if (!name.startsWith(`${process.pid}-`))
-      await rm(join(checkTemp(home), name), { recursive: true, force: true })
+  for (const temp of [checkTemp(workHome, true), checkTemp(workHome, false)]) {
+    const names = await readdir(temp).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    for (const name of names)
+      if (!isResumedProcessCheck(name)) await rm(join(temp, name), { recursive: true, force: true })
+  }
 }
-export const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
+export const checkTemp = (workHome: string, local: boolean) =>
+  local ? join(tmpdir(), `ultimate-lander-${landerHash(workHome)}`) : join(workHome, 'lander-tmp')
 
 export async function runLanderCheck(
   exec: ExecService,
@@ -368,7 +371,7 @@ export function createLander(
   async function resetTrackedIntegration(source: string, tip: string) {
     const path = await landerCheckout(
       exec,
-      host.home,
+      host.workHome,
       source,
       await host.projectSettings(),
       serializeSourceWrites,
@@ -698,7 +701,7 @@ export function createLander(
                   command,
                   checkContext,
                   checkPids(host.home),
-                  checkTemp(host.home),
+                  checkTemp(host.workHome, exec.resolve(path).protocol === 'local'),
                   limitsFor(members[member], limits),
                   base,
                 )

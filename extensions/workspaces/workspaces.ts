@@ -100,6 +100,7 @@ type Host = Pick<
   ExtensionHost,
   | 'harness'
   | 'home'
+  | 'workHome'
   | 'ultimateRoot'
   | 'projectRoot'
   | 'projectSettings'
@@ -331,7 +332,7 @@ export function workspaces(host: Host) {
       target &&
       (await landerCheckout(
         exec,
-        host.home,
+        host.workHome,
         source,
         await host.projectSettings(),
         serializeSourceWrites,
@@ -707,7 +708,7 @@ export function workspaces(host: Host) {
     return kept
   }
   async function sweep(context: Context, signal?: AbortSignal) {
-    const directory = join(host.home, 'worktrees')
+    const directory = join(host.workHome, 'worktrees')
     const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return []
       throw error
@@ -721,7 +722,7 @@ export function workspaces(host: Host) {
       ...Object.values(index?.items ?? {}).map((workspace) => workspace.path),
       ...(await Promise.all(
         [...new Set([source, ...Object.keys(index?.landerConversations ?? {})])].map(
-          async (lander) => landerPath(host.home, lander, await host.projectSettings()),
+          async (lander) => landerPath(host.workHome, lander, await host.projectSettings()),
         ),
       )),
     ])
@@ -859,7 +860,7 @@ export function workspaces(host: Host) {
     if ((await exec.git(workspace.path, 'symbolic-ref', '--short', 'HEAD')) !== workspace.branch)
       throw new Error('Workspace branch changed')
     const tip = await exec.git(workspace.path, 'rev-parse', 'HEAD')
-    const path = await landerPath(host.home, workspace.source, await host.projectSettings())
+    const path = await landerPath(host.workHome, workspace.source, await host.projectSettings())
     const subject = await host.need(ConversationsApi).subject(id, context)
     const result = await host.harness().commit(async (tx) => {
       const row = await tx.conversation(id)
@@ -1067,8 +1068,8 @@ export function workspaces(host: Host) {
       const branch = `ultimate/${createHash('sha256').update(host.home).digest('hex').slice(0, 6)}-${id}`
       let path = await treePath(await host.projectSettings(), treeName(branch))
       if (!path) {
-        await mkdir(join(host.home, 'worktrees'), { recursive: true })
-        path = join(await realpath(join(host.home, 'worktrees')), String(id))
+        await mkdir(join(host.workHome, 'worktrees'), { recursive: true })
+        path = join(await realpath(join(host.workHome, 'worktrees')), String(id))
       }
       index.items[String(id)] = {
         path,
@@ -1189,7 +1190,7 @@ export function workspaces(host: Host) {
       if (disk.last && Date.now() - disk.last.at < diskMeasurementCacheMs)
         return Promise.resolve(disk.last)
       if (disk.running) return disk.running
-      const directory = join(host.home, 'worktrees')
+      const directory = join(host.workHome, 'worktrees')
       const promise: Promise<WorkspaceDisk> = Promise.all([
         run('du', ['-sk', directory], { timeout: 120_000 }).then(
           ({ stdout }) => Number(stdout.split('\t')[0]) * 1024,

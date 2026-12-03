@@ -38,7 +38,7 @@ afterEach(async () => {
 async function bash(command: string, dir = cwd) {
   const extension = codingTools({
     ...apis(),
-    home,
+    workHome: home,
     userHome: home,
     harness: undefined as never,
     images: undefined as never,

@@ -147,6 +147,7 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
   const userHome = options.userHome ?? startedOnOwnUserHome ?? homedir()
   const builds = createBuild(ultimateRoot)
   const home = options.home ?? process.env.ULTIMATE_HOME ?? projectHome(projectRoot, userHome)
+  const workHome = (options.home ? undefined : process.env.ULTIMATE_WORK_HOME) ?? home
   await mkdir(home, { recursive: true })
   let chapter = await activeChapter(home)
   const runtime = await ModelRuntime.create({
@@ -242,6 +243,7 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
     builds,
     build: builds.current,
     home,
+    workHome,
     get database() {
       return chapter.database
     },

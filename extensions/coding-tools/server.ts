@@ -313,7 +313,7 @@ export default function codingTools(
     ExtensionHost,
     | 'emit'
     | 'harness'
-    | 'home'
+    | 'workHome'
     | 'userHome'
     | 'images'
     | 'need'
@@ -367,7 +367,7 @@ export default function codingTools(
         })
       await forgetStarted(tx, (other) => other !== name)
     }, BACKGROUND_CONTEXT)
-    await forgetCommand(host.home, { conversation, name })
+    await forgetCommand(host.workHome, { conversation, name })
   }
   const reportRestart = async ({ conversation, name, pgid, command, log }: Swept) => {
     const tail = await logTail(log)
@@ -390,7 +390,7 @@ export default function codingTools(
     }, BACKGROUND_CONTEXT)
   }
   host.onOpen(() =>
-    sweepEarlierProcesses(host.home, startedByThisProcess, reportRestart)
+    sweepEarlierProcesses(host.workHome, startedByThisProcess, reportRestart)
       .then(() =>
         host.harness().commit((tx) => forgetStarted(tx, startedByThisProcess), BACKGROUND_CONTEXT),
       )
@@ -401,7 +401,7 @@ export default function codingTools(
   const StopBackground = defineEffect<{ groups: Started[] }, null>(
     'coding-tools.stop-background',
     async ({ groups }) => {
-      await stopStarted(host.home, groups)
+      await stopStarted(host.workHome, groups)
       return null
     },
     async (_tx, { groups }, outcome) => {
@@ -461,7 +461,7 @@ export default function codingTools(
         if (!api.env) throw new Error('No execution environment is configured')
         const { pgid, log, started, stop, exited } = await startBackground(
           host,
-          exec.start,
+          exec,
           api.conversationId,
           api.env.cwd,
           args.command,
@@ -507,7 +507,7 @@ export default function codingTools(
         throw new Error(
           `An interruptible command must only wait, but this one changes things (${change}). Run the change in its own bash call, then wait in a separate interruptible one.`,
         )
-      const commitLogsSharedWithSshTargets = join(host.home, 'commit-logs')
+      const commitLogsSharedWithSshTargets = join(host.workHome, 'commit-logs')
       await mkdir(commitLogsSharedWithSshTargets, { recursive: true })
       const invocationLog = join(commitLogsSharedWithSshTargets, `${randomUUID()}.log`)
       const call = createBashTool({

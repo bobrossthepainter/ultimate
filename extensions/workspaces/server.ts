@@ -191,7 +191,7 @@ export default function workspaceExtension(host: ExtensionHost) {
     })
     opened.defer(unsubscribe)
     await stand()
-    await sweepChecks(host.home).catch((error: unknown) => {
+    await sweepChecks(host.home, host.workHome).catch((error: unknown) => {
       host.notice(`Lander check sweep failed: ${String(error)}`)
     })
     await resume()

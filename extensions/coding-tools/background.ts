@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { Readable } from 'node:stream'
 import { isMissing, inProcess } from '../../lib/errors.shared.ts'
 import { readPidFile, stopGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
@@ -20,14 +21,19 @@ const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 export const dropHostNodeEnv = 'unset NODE_ENV'
 
 export async function startBackground(
-  host: Pick<ExtensionHost, 'home' | 'notice'>,
-  start: ExecService['start'],
+  host: Pick<ExtensionHost, 'workHome' | 'notice'>,
+  exec: Pick<ExecService, 'start' | 'resolve'>,
   conversation: ConversationId,
   cwd: string,
   command: string,
   signal?: AbortSignal,
 ) {
-  const directory = conversationGroups(host.home, String(conversation))
+  const directory = conversationGroups(host.workHome, String(conversation))
+  const target = exec.resolve(cwd)
+  if (target.protocol !== 'local' && exec.resolve(directory).id !== target.id)
+    throw new Error(
+      `Background commands on ${target.protocol} target ${target.id} log to ${directory}, which that target cannot see. Set ULTIMATE_WORK_HOME to a folder under ${target.root} and restart Ultimate, or run the command in the foreground.`,
+    )
   await mkdir(directory, { recursive: true })
   signal?.throwIfAborted()
   const name = `${process.pid}-${randomUUID()}`
@@ -38,10 +44,10 @@ export async function startBackground(
   writeFileSync(commandFile, command)
   let group: ReturnType<ExecService['start']>
   try {
-    group = start(
+    group = exec.start(
       cwd,
       'bash',
-      ['-c', `exec </dev/null >>${quoted(log)} 2>&1\n${dropHostNodeEnv}\n${command}`],
+      ['-c', `echo $$\nexec </dev/null >>${quoted(log)} 2>&1\n${dropHostNodeEnv}\n${command}`],
       { pidFile },
     )
     if (group.child.pid === undefined) throw new Error('The background command did not start')
@@ -54,7 +60,6 @@ export async function startBackground(
     await stopGroup(pid, { pidFile, leader: group })
     await rm(commandFile, { force: true })
   }
-  group.child.stdout.resume()
   let logFailed = false
   group.child.stderr.on('data', (data: Buffer) => {
     if (logFailed) return
@@ -65,6 +70,10 @@ export async function startBackground(
       host.notice(`Background group ${pid}: ${String(error)}`)
     }
   })
+  const pgid = await targetGroup(group.child.stdout, log).catch(async (error: unknown) => {
+    await stop()
+    throw error
+  })
   inProcess(
     'this process owns the group until it exits; a restart sweeps what it recorded',
     group.ended
@@ -72,7 +81,7 @@ export async function startBackground(
       .catch((error: unknown) => host.notice(`Background group ${pid}: ${String(error)}`)),
   )
   return {
-    pgid: pid,
+    pgid,
     log,
     started: { conversation, name },
     stop,
@@ -81,6 +90,22 @@ export async function startBackground(
       signal: group.child.signalCode,
     })),
   }
+}
+
+function targetGroup(stdout: Readable, log: string) {
+  return new Promise<number>((resolve, reject) => {
+    let read = ''
+    const data = (chunk: Buffer) => {
+      read += chunk.toString()
+      const line = /^(\d+)\n/.exec(read)
+      if (!line) return
+      stdout.off('data', data).off('end', end).resume()
+      resolve(Number(line[1]))
+    }
+    const end = () =>
+      reject(new Error(`The background command did not start; its output is in ${log}`))
+    stdout.on('data', data).once('end', end)
+  })
 }
 
 export async function logTail(path: string, lines = 20, chars = 4000) {

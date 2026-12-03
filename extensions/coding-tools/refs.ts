@@ -13,7 +13,7 @@ export const CancelledDoc = docRef<{ calls: Record<string, number> }>('coding-to
 export const CancelAction = actionRef<{ callId: string }, null>('coding-tools', 'cancel')
 
 /**
- * Conversation `conversation` started background group `name` (its pid file and log are `<home>/background/<conversation>/<name>.{pid,log}`).
+ * Conversation `conversation` started background group `name` (its pid file and log are `<work home>/background/<conversation>/<name>.{pid,log}`).
  * Committed with the group's entry in `BackgroundGroups` (`api.ts`), after the start checked that the conversation is
  * not concluded, so a conclusion committed later stops it.
  */

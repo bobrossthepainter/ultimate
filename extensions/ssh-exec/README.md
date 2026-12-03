@@ -28,8 +28,9 @@ Only `~/.ultimate/settings.json` names targets; a project's settings cannot send
 }
 ```
 
-- Every directory at or below `root` runs on the target; everything else runs here. Put Ultimate's home under the root
-  (`ULTIMATE_HOME`) when worktrees and the lander's checkout should run there too.
+- Every directory at or below `root` runs on the target; everything else runs here. Put Ultimate's work home under the
+  root (`ULTIMATE_WORK_HOME`, `docs/running.md`) when worktrees, the lander's checkout, uploads and background logs
+  should be on the target too; background `bash` on a target refuses while its work home is elsewhere.
 - `files` must be `shared`: this machine sees the target's files at the same paths. `remote` (copying files over SFTP)
   is not supported and fails the extension's load with a message saying so, like any malformed target.
 - The host key is pinned: `knownHostsFile` alone decides, with `StrictHostKeyChecking=yes`. An unknown or changed key

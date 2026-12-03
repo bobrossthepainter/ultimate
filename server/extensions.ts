@@ -52,6 +52,7 @@ export type ExtensionHost = Pick<
   | 'projectRoot'
   | 'userHome'
   | 'home'
+  | 'workHome'
   | 'modelRuntime'
   | 'settings'
   | 'build'
@@ -475,6 +476,7 @@ export async function loadExtensions(
     projectRoot: host.projectRoot,
     userHome: host.userHome,
     home: host.home,
+    workHome: host.workHome,
     modelRuntime: host.modelRuntime,
     settings: host.settings,
     build: host.build,

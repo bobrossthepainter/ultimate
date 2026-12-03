@@ -127,7 +127,7 @@ it('concluding stops the groups started before it, and a resumed conversation ke
 it('stops the new group when the commit that records it fails', async () => {
   const home = join(directory, 'direct')
   const bash = codingTools({
-    home,
+    workHome: home,
     userHome: directory,
     harness: undefined as never,
     images: undefined as never,
