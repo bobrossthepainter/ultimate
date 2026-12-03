@@ -348,3 +348,13 @@ so branches adding divergences in parallel do not edit the same lines.
   be suspended. Each upstream merge must re-check it against `agy` and relay changes (`agy -p`, `agy models`,
   `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
+
+### Exec fails closed on a changed target
+
+- Touches: `server/harness.ts` (environment cache keyed by the resolved target, `Execution.where`),
+  `extensions/exec/exec.ts`, `extensions/exec/server.ts`, `extensions/exec/api.ts`, `extensions/exec/README.md`,
+  `extensions/ssh-exec/README.md`, `test/exec.test.ts`
+- Why: The harness cached each directory's environment by cwd for its lifetime, and exec resolved a root whose target
+  was removed to `local`, so a reconfigured or removed ssh-exec target left the agent's tools on the old target while
+  git and the lander's checks silently ran on the host. Decision D2 of the remote-exec direction
+- Upstream: candidate

@@ -123,6 +123,7 @@ export function createHarnessSettings(
   }
 }
 export type Execution = {
+  where: (cwd: string) => string
   env: (cwd: string) => ExecutionEnv
   run: (
     cwd: string,
@@ -169,14 +170,16 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
   const extensionSources = new Map<string, Source>()
   const envs = new Map<string, ExecutionEnv>()
   let runner: Execution = {
+    where: () => 'local',
     env: (cwd) => new NodeExecutionEnv({ cwd, spawn: workSpawn(spawn) }),
     run: (cwd, file, args, how) => execFile(file, args, { ...how, cwd }),
   }
   const processHelperExecutionEnv = ({ cwd = projectRoot }: EnvTarget) => {
-    let found = envs.get(cwd)
+    const key = `${runner.where(cwd)}\0${cwd}`
+    let found = envs.get(key)
     if (!found) {
       found = runner.env(cwd)
-      envs.set(cwd, found)
+      envs.set(key, found)
     }
     return found
   }

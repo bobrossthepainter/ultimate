@@ -34,8 +34,9 @@ Only `~/.ultimate/settings.json` names targets; a project's settings cannot send
   is not supported and fails the extension's load with a message saying so, like any malformed target.
 - The host key is pinned: `knownHostsFile` alone decides, with `StrictHostKeyChecking=yes`. An unknown or changed key
   is refused, never learned, and nothing is written back to the file.
-- A settings change reloads the extension. The harness keeps the environment it built for a directory until it closes,
-  so configure a target before an agent works in it.
+- A settings change reloads the extension; the next command or tool call under a changed root uses the new target. A
+  removed target's root does not fall back to this machine: its commands fail until the target is restored or Ultimate
+  restarts.
 
 ## How it runs
 

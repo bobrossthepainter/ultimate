@@ -1,16 +1,26 @@
 import { realpath } from 'node:fs/promises'
+import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+} from '@earendil-works/pi-ai/providers/faux'
+import { defineExtension, defineTool } from '@earendil-works/pi-durable'
+import { obj } from '@earendil-works/pi-schema'
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env'
 import { expect, it } from 'vitest'
 import type { ExtensionHost } from '../server/extensions.ts'
 import exec, { actions } from '../extensions/exec/server.ts'
 import { actionExec } from '../server/actions.ts'
 import type { ActionContext } from '../server/actions.ts'
+import { prepareHarness } from '../server/harness.ts'
 import type { Execution } from '../server/harness.ts'
 import { Exec, Protocol } from '../extensions/exec/api.ts'
+import { createExec, localProtocol } from '../extensions/exec/exec.ts'
 import type { ExecTarget, ExecTargets } from '../extensions/exec/api.ts'
 import type { Group } from '../lib/process-group.ts'
 import { exec as hostExec } from '../lib/exec.ts'
-import { apis, temp } from './helpers.ts'
+import { apis, removeTemp, temp, until } from './helpers.ts'
 
 const target = (id: string, root: string): ExecTarget => ({
   protocol: 'fake',
@@ -27,6 +37,7 @@ function load(protocol?: ExecTargets) {
   let execution: Execution | undefined
   exec({
     ...host,
+    resource: <T>(_key: string, create: () => T) => create(),
     execution: (next: Execution) => {
       execution = next
     },
@@ -146,4 +157,72 @@ it('describes where a directory runs through its protocol, and the target action
     id: 'box',
   })
   expect(() => actions.target({ cwd: 'box' }, { host } as ActionContext)).toThrow('Expected')
+})
+
+it('routes a reconfigured root to its new target and refuses a removed one instead of running it here', () => {
+  let targets = [target('box', '/box')]
+  const owned = new Map<string, string>()
+  const routed = () => ({ targets: () => targets }) as unknown as ExecTargets
+  const service = createExec(localProtocol, routed, owned)
+  expect(service.resolve('/box/app').id).toBe('box')
+  targets = [target('box2', '/box')]
+  expect(service.resolve('/box/app').id).toBe('box2')
+  targets = []
+  expect(() => service.resolve('/box/app')).toThrow(
+    'Exec target box2 for /box/app (root /box) is no longer configured',
+  )
+  expect(() => createExec(localProtocol, () => undefined, owned).run('/box', 'true', [])).toThrow(
+    'Restore the target',
+  )
+  expect(service.resolve('/elsewhere').protocol).toBe('local')
+})
+
+it("rebuilds a directory's environment when the target owning it changes", async () => {
+  const home = await temp()
+  const prepared = await prepareHarness({
+    ultimateRoot: home,
+    userHome: home,
+    home,
+    faux: fauxProvider(),
+  })
+  const seen: unknown[] = []
+  prepared.registry.install(
+    defineExtension({
+      name: 'where',
+      tools: [
+        defineTool({
+          name: 'where',
+          description: 'Names its environment',
+          parameters: obj({}),
+          execute: async (_args, api) => {
+            seen.push(api.env)
+            return { output: [{ type: 'text', text: 'here' }] }
+          },
+        }),
+      ],
+    }),
+  )
+  let current = 'one'
+  prepared.execution({
+    where: () => current,
+    env: () => ({ target: current, cleanup: async () => {} }) as unknown as ExecutionEnv,
+    run: async () => ({ stdout: '', stderr: '' }),
+  })
+  const call = () => [
+    fauxAssistantMessage([fauxToolCall('where', {})], { stopReason: 'toolUse' }),
+    fauxAssistantMessage('done'),
+  ]
+  prepared.faux!.setResponses([...call(), ...call()])
+  const f = await prepared.open()
+  try {
+    await f.root.submit({ type: 'input', content: 'first' }, context)
+    await until(() => seen.length === 1)
+    current = 'two'
+    await f.root.submit({ type: 'input', content: 'second' }, context)
+    await until(() => seen.length === 2)
+    expect(seen).toMatchObject([{ target: 'one' }, { target: 'two' }])
+  } finally {
+    await f.close()
+    await removeTemp(home)
+  }
 })

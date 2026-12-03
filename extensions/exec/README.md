@@ -4,7 +4,8 @@ exactly as `lib/exec.ts`, `lib/process-group.ts` and Pi's `NodeExecutionEnv` do.
 
 The `Exec` service (`api.ts`), which core extensions `need`:
 
-- `resolve(cwd)`: the target owning `cwd`, else `local`.
+- `resolve(cwd)`: the target owning `cwd`, else `local`. A root a target owned since this process started never falls
+  back to `local`: when its target is removed, every call under it fails with an error naming the target and the fix.
 - `run(cwd, file, args, options)`: to its end, like `execFile`; resolves `{ stdout, stderr }`. The server runs extension
   actions' `ctx.exec` with it (`host.execution`), with the action limits: 30 s, 1 MiB, the action's abort signal.
 - `start(cwd, file, args, options)`: a long-running process group, streamed and stoppable, like `spawnGroup`.
@@ -19,8 +20,8 @@ The `Exec` service (`api.ts`), which core extensions `need`:
 Another extension sends directories elsewhere by providing the `exec.protocol` point: a protocol (`run`, `start`,
 `env`, `describe`, each given the resolved target) and `targets()`, each `{ protocol, id, root, files, config }`. `files: 'shared'`
 means this machine sees the target's files at the same paths (a container sharing a volume); `'remote'` means only the
-target does. `run`, `start` and `git` read the targets at every call; the harness keeps the environment it built for a
-directory until it closes, so register a target before an agent works in it.
+target does. `run`, `start`, `git` and `env` read the targets at every call; the harness keys the environment it built for a
+directory by its resolved target, so a reconfigured target gets a new one at the next tool call.
 
 Work in a project or worktree goes through the service. Ultimate's own host-local work does not and keeps
 `lib/exec.ts`: Caddy, Tailscale, the updater, the system snapshot, automation scripts and the editor launcher, and
