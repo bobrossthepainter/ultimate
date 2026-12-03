@@ -493,3 +493,11 @@ it('keeps a standing agent’s tools while agent discovery has errors', async ()
   expect(await service.standing('x', ctx)).toBe(id)
   expect(await tools()).toEqual(before)
 })
+
+it('names the broken file when the standing agent it may define does not parse', async () => {
+  const { service, file } = await fixture()
+  await writeFile(file, definition('Original', 'chapters_old: fresh\n'))
+  const error = await service.standing('x', ctx).catch((caught: Error) => caught.message)
+  expect(error).toContain(`${file}: Error: Unknown field: chapters_old`)
+  expect(error).toContain('restart onto the current clone')
+})

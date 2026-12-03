@@ -598,7 +598,7 @@ function actionId(value: unknown) {
 
 function discoveryError(name: string, errors: AgentDiscovery['errors']) {
   return new Error(
-    `Cannot configure @${name} while agent discovery has errors: ${errors.map((error) => `${error.path}: ${error.error}`).join('; ')}`,
+    `Cannot configure @${name} while agent discovery has errors: ${errors.map((error) => `${error.path}: ${error.error}`).join('; ')}. Fix or remove what each file names; an unknown field written by a newer Ultimate needs a restart onto the current clone.`,
   )
 }
 
@@ -888,6 +888,7 @@ export default function subagents(
           const discovered = await agentDefinitions(host)
           const definitions = discovered.definitions.filter((item) => item.resident === true)
           const definition = definitions.find((item) => item.name === name)
+          if (!definition && discovered.errors.length) throw discoveryError(name, discovered.errors)
           if (!definition) return { missing: definitions.map((item) => `@${item.name}`) }
           const index = await tx.doc(Standing, ROOT_CONVERSATION_ID)
           const stored = Object.hasOwn(index, name) ? index[name] : undefined
