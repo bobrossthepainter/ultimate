@@ -348,3 +348,12 @@ so branches adding divergences in parallel do not edit the same lines.
   be suspended. Each upstream merge must re-check it against `agy` and relay changes (`agy -p`, `agy models`,
   `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
+
+### Selection menu
+
+- Touches: `extensions/selection-menu/` (new: an `overlay` slot, the quote format in `quote.web.ts`, its test, README)
+- Why: Selecting text in a message should let you reply to exactly that part. A small menu with one item, Reply,
+  quotes the selection into that chat's composer (main or side chat), ending with its `#conversation/entry` source
+  link; a code-block selection is quoted as a fenced block. Desktop pointer only; Enter replies, Escape closes
+- Upstream: candidate (squashed on `give-back/selection-reply`, refined on fork draft PR #4; upstream PR awaits the
+  user's go)
