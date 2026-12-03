@@ -35,7 +35,7 @@ it("runs foreground and background commands without the host's NODE_ENV", async 
   } finally {
     vi.unstubAllEnvs()
     await server.close()
-    await sweepEarlierProcesses(join(directory, 'home'), () => false)
+    await sweepEarlierProcesses(join(directory, 'home'), join(directory, 'home'), () => false)
     await removeTemp(directory)
   }
 })

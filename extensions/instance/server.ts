@@ -207,6 +207,7 @@ export function previewEnv(
             'ULTIMATE_GENERATION',
             'ULTIMATE_PREVIOUS_BUILD',
             'ULTIMATE_HOME',
+            'ULTIMATE_WORK_HOME',
             'ULTIMATE_USER_HOME',
             'ULTIMATE_PORT',
             'ULTIMATE_CLOUD_URL',

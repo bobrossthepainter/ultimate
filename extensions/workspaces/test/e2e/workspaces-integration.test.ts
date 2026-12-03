@@ -1379,7 +1379,9 @@ it.concurrent('wakes the starter once when a landed branch ends a run still busy
 })
 it.concurrent('keeps a landed branch open while its background command runs and concludes it after the exit run', async () => {
   const { f, id, open, branchRuns } = await landedWhileBusy()
-  f.prepared.registry.install(codingTools({ ...f.host, home: f.home, userHome: f.directory }))
+  f.prepared.registry.install(
+    codingTools({ ...f.host, home: f.home, workHome: f.home, userHome: f.directory }),
+  )
   await f.opened.harness.commit(async (tx) => {
     const log = await tx.doc(Messages, ROOT_CONVERSATION_ID)
     log.messages.find((m) => m.id === open)!.state = 'answered'

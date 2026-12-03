@@ -24,7 +24,7 @@ beforeEach(async () => {
 afterEach(async () => {
   const [closing, home, groups] = [servers.splice(0), directory, started.splice(0)]
   for (const server of closing) await server.close()
-  await sweepEarlierProcesses(join(home, 'home'), () => false)
+  await sweepEarlierProcesses(join(home, 'home'), join(home, 'home'), () => false)
   await until(() => groups.every((pgid) => !groupAlive(pgid)))
   await removeTemp(home)
 })
@@ -128,6 +128,7 @@ it('stops the new group when the commit that records it fails', async () => {
   const home = join(directory, 'direct')
   const bash = codingTools({
     home,
+    workHome: home,
     userHome: directory,
     harness: undefined as never,
     images: undefined as never,
@@ -170,7 +171,7 @@ it('stops on open what an earlier process recorded and keeps its own', async () 
   const leftover = spawnGroup('sleep', ['300'], { pidFile: join(earlier, '1234567-x.pid') })
   const leftoverPid = leftover.child.pid!
   try {
-    await sweepEarlierProcesses(server.host.home)
+    await sweepEarlierProcesses(server.host.home, server.host.workHome)
     expect(groupAlive(leftoverPid)).toBe(false)
     expect(groupAlive(own.pgid)).toBe(true)
   } finally {

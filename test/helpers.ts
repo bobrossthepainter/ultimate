@@ -50,6 +50,7 @@ const hostMembers = {
   projectRoot: true,
   userHome: true,
   home: true,
+  workHome: true,
   modelRuntime: true,
   settings: true,
   build: true,

@@ -15,6 +15,7 @@ import type { SshExecService } from '../../extensions/ssh-exec/api.ts'
 import sshExec from '../../extensions/ssh-exec/server.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { sshArgs, sshProtocol } from '../../extensions/ssh-exec/ssh.ts'
+import { startBackground } from '../../extensions/coding-tools/background.ts'
 import type { Target } from '../../extensions/ssh-exec/ssh.ts'
 import { temp, until } from '../helpers.ts'
 
@@ -190,6 +191,35 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
     // The lander removes its checkout once the stop returns: nothing of the remote group may still run then.
     expect(running(marker)).toBe(false)
     expect(await group.ended).toBe(true)
+  })
+
+  it('logs a background command in the work home under the root and names the pgid a kill on the target stops', async () => {
+    const marker = `ssh-exec-background-${process.pid}`
+    const host = { home: join(dir, 'home'), workHome: join(target.root, 'work'), notice: () => {} }
+    const started = await startBackground(
+      host,
+      exec,
+      7 as never,
+      target.root,
+      `echo ready; exec -a ${marker} sleep 304`,
+    )
+    expect(started.log.startsWith(join(target.root, 'work', 'background', '7') + '/')).toBe(true)
+    await until(async () => (await readFile(started.log, 'utf8')) === 'ready\n' && running(marker))
+    const remoteGroup = execFileSync('sh', ['-c', `ps -o pgid= -p $(pgrep -f '^${marker} ')`])
+    // The sshd runs on this machine too: only the group itself tells the target's pgid from the local ssh's.
+    expect(Number(String(remoteGroup).trim())).toBe(started.pgid)
+    await exec.run(target.root, 'kill', ['--', `-${started.pgid}`])
+    expect(await started.exited).toMatchObject({ exitCode: 143 })
+    expect(running(marker)).toBe(false)
+    await expect(
+      startBackground(
+        { ...host, workHome: join(dir, 'outside') },
+        exec,
+        7 as never,
+        target.root,
+        'true',
+      ),
+    ).rejects.toThrow('ULTIMATE_WORK_HOME')
   })
 
   it("passes git's numbered config whole when the caller extends this process's", async () => {

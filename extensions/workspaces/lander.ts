@@ -6,7 +6,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
@@ -116,6 +116,7 @@ const starterLine = (
 type Host = Pick<
   ExtensionHost,
   | 'home'
+  | 'workHome'
   | 'ultimateRoot'
   | 'harness'
   | 'projectSettings'
@@ -143,18 +144,22 @@ export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
 
 export const checkPids = (home: string) => join(home, 'lander-checks')
-export const sweepChecks = async (home: string) => {
+export const sweepChecks = async (home: string, workHome: string) => {
   const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
   await sweepPidFiles(checkPids(home), isResumedProcessCheck)
-  const names = await readdir(checkTemp(home)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return []
-    throw error
-  })
-  for (const name of names)
-    if (!name.startsWith(`${process.pid}-`))
-      await rm(join(checkTemp(home), name), { recursive: true, force: true })
+  for (const temp of [checkTemp(home, workHome, true), checkTemp(home, workHome, false)]) {
+    const found = await lstat(temp).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (!found?.isDirectory()) continue
+    for (const name of await readdir(temp))
+      if (/^\d+-/.test(name) && !isResumedProcessCheck(name))
+        await rm(join(temp, name), { recursive: true, force: true })
+  }
 }
-export const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
+export const checkTemp = (home: string, workHome: string, local: boolean) =>
+  local ? join(tmpdir(), `ultimate-lander-${landerHash(home)}`) : join(workHome, 'lander-tmp')
 
 export async function runLanderCheck(
   exec: ExecService,
@@ -368,7 +373,7 @@ export function createLander(
   async function resetTrackedIntegration(source: string, tip: string) {
     const path = await landerCheckout(
       exec,
-      host.home,
+      host.workHome,
       source,
       await host.projectSettings(),
       serializeSourceWrites,
@@ -698,7 +703,7 @@ export function createLander(
                   command,
                   checkContext,
                   checkPids(host.home),
-                  checkTemp(host.home),
+                  checkTemp(host.home, host.workHome, exec.resolve(path).protocol === 'local'),
                   limitsFor(members[member], limits),
                   base,
                 )

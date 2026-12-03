@@ -28,14 +28,16 @@ Only `~/.ultimate/settings.json` names targets; a project's settings cannot send
 }
 ```
 
-- Every directory at or below `root` runs on the target; everything else runs here. Put Ultimate's home under the root
-  (`ULTIMATE_HOME`) when worktrees and the lander's checkout should run there too.
+- Every directory at or below `root` runs on the target; everything else runs here. Put Ultimate's work home under the
+  root (`ULTIMATE_WORK_HOME`, `docs/running.md`) when worktrees, the lander's checkout, uploads and background logs
+  should be on the target too; background `bash` on a target refuses while its work home is elsewhere.
 - `files` must be `shared`: this machine sees the target's files at the same paths. `remote` (copying files over SFTP)
   is not supported and fails the extension's load with a message saying so, like any malformed target.
 - The host key is pinned: `knownHostsFile` alone decides, with `StrictHostKeyChecking=yes`. An unknown or changed key
   is refused, never learned, and nothing is written back to the file.
-- A settings change reloads the extension. The harness keeps the environment it built for a directory until it closes,
-  so configure a target before an agent works in it.
+- A settings change reloads the extension; the next command or tool call under a changed root uses the new target. A
+  removed target's root does not fall back to this machine: its commands fail until the target is restored or Ultimate
+  restarts.
 
 ## How it runs
 

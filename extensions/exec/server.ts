@@ -14,8 +14,16 @@ export const actions = {
 
 export default function exec(host: ExtensionHost) {
   host.want(Protocol)
-  const service = createExec(localProtocol, () => host.want(Protocol))
+  const service = createExec(
+    localProtocol,
+    () => host.want(Protocol),
+    host.resource('exec.owned-roots', () => new Map<string, string>()),
+  )
   host.implement(Exec, service)
-  host.execution({ env: service.env, run: service.run })
+  host.execution({
+    where: (cwd) => JSON.stringify(service.resolve(cwd)),
+    env: service.env,
+    run: service.run,
+  })
   return { name: 'exec' }
 }

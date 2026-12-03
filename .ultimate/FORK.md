@@ -349,6 +349,35 @@ so branches adding divergences in parallel do not edit the same lines.
   `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
 
+### Standing lookup names discovery errors
+
+- Touches: `extensions/subagents/server.ts` (`standing()` and `discoveryError`), `extensions/subagents/test/standing.test.ts`
+- Why: A standing agent whose definition fails to parse (an unknown field from a newer core) was reported as
+  `Unknown standing agent @x. Standing agents: none`; the lookup now throws the discovery error naming the file, the
+  parse error and the fix
+- Upstream: candidate
+
+### Exec fails closed on a changed target
+
+- Touches: `server/harness.ts` (environment cache keyed by the resolved target, `Execution.where`),
+  `extensions/exec/exec.ts`, `extensions/exec/server.ts`, `extensions/exec/api.ts`, `extensions/exec/README.md`,
+  `extensions/ssh-exec/README.md`, `test/exec.test.ts`
+- Why: The harness cached each directory's environment by cwd for its lifetime, and exec resolved a root whose target
+  was removed to `local`, so a reconfigured or removed ssh-exec target left the agent's tools on the old target while
+  git and the lander's checks silently ran on the host. Decision D2 of the remote-exec direction
+- Upstream: candidate
+
+### Work home and background bash on SSH targets
+
+- Touches: `server/harness.ts`, `server/extensions.ts` (`workHome`, `ULTIMATE_WORK_HOME`), `extensions/workspaces/`
+  (worktrees, lander checkout, `lander-tmp` for non-local targets), `extensions/attachments/server.ts`,
+  `extensions/coding-tools/` (commit-logs, background logs; background shell prints its own pid as the pgid),
+  `extensions/instance/server.ts`, `scripts/reset.ts`, `test/e2e/ssh-exec.test.ts`, docs
+- Why: D5 of the execution-location decisions: files the execution environment must see at the same path live in an
+  environment-owned folder, so remote-ssh's sync can cover it; SQLite, secrets and locks stay host-only. Background
+  `bash` on an ssh-exec target logged to the host's home and named the local `ssh`'s pgid in its kill hint
+- Upstream: candidate (the background bash fixes: target pgid and the log under a target-visible folder)
+
 ### Selection menu
 
 - Touches: `extensions/selection-menu/` (new: an `overlay` slot, the quote format in `quote.web.ts`, its test, README)

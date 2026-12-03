@@ -6,7 +6,7 @@ import type { Source } from '../lib/project-paths.ts'
 import { compareExtensions } from '../lib/discovery.ts'
 import { acquireLock } from '../lib/lock.ts'
 import { identify } from '../lib/process-group.ts'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { FauxProviderHandle } from '@earendil-works/pi-ai/providers/faux'
 import { startPiOtel } from './pi-otel.ts'
@@ -123,6 +123,7 @@ export function createHarnessSettings(
   }
 }
 export type Execution = {
+  where: (cwd: string) => string
   env: (cwd: string) => ExecutionEnv
   run: (
     cwd: string,
@@ -146,6 +147,7 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
   const userHome = options.userHome ?? startedOnOwnUserHome ?? homedir()
   const builds = createBuild(ultimateRoot)
   const home = options.home ?? process.env.ULTIMATE_HOME ?? projectHome(projectRoot, userHome)
+  const workHome = resolve((options.home ? undefined : process.env.ULTIMATE_WORK_HOME) ?? home)
   await mkdir(home, { recursive: true })
   let chapter = await activeChapter(home)
   const runtime = await ModelRuntime.create({
@@ -169,14 +171,16 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
   const extensionSources = new Map<string, Source>()
   const envs = new Map<string, ExecutionEnv>()
   let runner: Execution = {
+    where: () => 'local',
     env: (cwd) => new NodeExecutionEnv({ cwd, spawn: workSpawn(spawn) }),
     run: (cwd, file, args, how) => execFile(file, args, { ...how, cwd }),
   }
   const processHelperExecutionEnv = ({ cwd = projectRoot }: EnvTarget) => {
-    let found = envs.get(cwd)
+    const key = `${runner.where(cwd)}\0${cwd}`
+    let found = envs.get(key)
     if (!found) {
       found = runner.env(cwd)
-      envs.set(cwd, found)
+      envs.set(key, found)
     }
     return found
   }
@@ -239,6 +243,7 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
     builds,
     build: builds.current,
     home,
+    workHome,
     get database() {
       return chapter.database
     },

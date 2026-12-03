@@ -26,6 +26,7 @@ afterEach(() => vi.unstubAllEnvs())
 const inertHost = {
   ...apis(),
   home: '',
+  workHome: '',
   userHome: '/home/someone',
   harness: undefined as never,
   images: undefined as never,
@@ -42,7 +43,7 @@ it('uses a 600-second default tripwire and leaves explicit timeouts unchanged', 
     .mockRejectedValue(new Error('Command timed out after 600 seconds'))
   const wrapper = codingTools({
     ...inertHost,
-    home: tmpdir(),
+    workHome: tmpdir(),
     emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
   }).wraps!.find((wrap) => wrap.kind === 'tool' && wrap.tool === 'bash')!
   if (wrapper.kind !== 'tool') throw new Error('Missing bash wrapper')
@@ -110,7 +111,7 @@ it('reads an image past the 2000 px limit shrunk to fit, keeping its aspect rati
     await writeFile(join(dir, 'wide.png'), png(3000, 30))
     const read = codingTools({
       ...inertHost,
-      home: dir,
+      workHome: dir,
       images: await createNodePhotonImages({ worker: false }),
       emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
     }).tools!.find((tool) => tool.name === 'read')!
