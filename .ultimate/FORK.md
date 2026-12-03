@@ -349,6 +349,14 @@ so branches adding divergences in parallel do not edit the same lines.
   `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
 
+### Standing lookup names discovery errors
+
+- Touches: `extensions/subagents/server.ts` (`standing()` and `discoveryError`), `extensions/subagents/test/standing.test.ts`
+- Why: A standing agent whose definition fails to parse (an unknown field from a newer core) was reported as
+  `Unknown standing agent @x. Standing agents: none`; the lookup now throws the discovery error naming the file, the
+  parse error and the fix
+- Upstream: candidate
+
 ### Exec fails closed on a changed target
 
 - Touches: `server/harness.ts` (environment cache keyed by the resolved target, `Execution.where`),
