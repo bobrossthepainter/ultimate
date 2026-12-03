@@ -3,7 +3,7 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Tx } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
-import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { isMissing, inProcess } from '../../lib/errors.shared.ts'
@@ -22,7 +22,7 @@ const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 export const dropHostNodeEnv = 'unset NODE_ENV'
 
 const sameTarget = (a: ExecTarget, b: ExecTarget) => a.protocol === b.protocol && a.id === b.id
-const pgidLine = /^ultimate-pgid:(\d+)$/m
+const pgidLine = /^ultimate-pgid:([1-9]\d{0,9})\n/m
 
 export async function startBackground(
   host: Pick<ExtensionHost, 'home' | 'workHome' | 'notice'>,
@@ -112,7 +112,7 @@ function targetGroup(stdout: Readable, log: string, signal?: AbortSignal) {
     data = (chunk: Buffer) => {
       read = (read + chunk.toString()).slice(-4096)
       const line = pgidLine.exec(read)
-      if (line) resolve(Number(line[1]))
+      if (line && Number(line[1]) > 1) resolve(Number(line[1]))
     }
     stdout
       .on('data', data)
@@ -196,6 +196,7 @@ const logOf = (workHome: string, conversation: ConversationId | string, name: st
 
 async function directoriesIn(directory: string) {
   try {
+    if (!(await lstat(directory)).isDirectory()) return []
     return (await readdir(directory, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
