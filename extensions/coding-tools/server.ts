@@ -313,6 +313,7 @@ export default function codingTools(
     ExtensionHost,
     | 'emit'
     | 'harness'
+    | 'home'
     | 'workHome'
     | 'userHome'
     | 'images'
@@ -367,7 +368,7 @@ export default function codingTools(
         })
       await forgetStarted(tx, (other) => other !== name)
     }, BACKGROUND_CONTEXT)
-    await forgetCommand(host.workHome, { conversation, name })
+    await forgetCommand(host.home, { conversation, name })
   }
   const reportRestart = async ({ conversation, name, pgid, command, log }: Swept) => {
     const tail = await logTail(log)
@@ -390,7 +391,7 @@ export default function codingTools(
     }, BACKGROUND_CONTEXT)
   }
   host.onOpen(() =>
-    sweepEarlierProcesses(host.workHome, startedByThisProcess, reportRestart)
+    sweepEarlierProcesses(host.home, host.workHome, startedByThisProcess, reportRestart)
       .then(() =>
         host.harness().commit((tx) => forgetStarted(tx, startedByThisProcess), BACKGROUND_CONTEXT),
       )
@@ -401,7 +402,7 @@ export default function codingTools(
   const StopBackground = defineEffect<{ groups: Started[] }, null>(
     'coding-tools.stop-background',
     async ({ groups }) => {
-      await stopStarted(host.workHome, groups)
+      await stopStarted(host.home, host.workHome, groups)
       return null
     },
     async (_tx, { groups }, outcome) => {

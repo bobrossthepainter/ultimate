@@ -25,6 +25,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 const inertHost = {
   ...apis(),
+  home: '',
   workHome: '',
   userHome: '/home/someone',
   harness: undefined as never,

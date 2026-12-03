@@ -305,6 +305,7 @@ export function workspaces(host: Host) {
   ) {
     const known = index.landerConversations[source]
     if (known !== undefined && (await tx.conversation(known))) {
+      await configure(tx, known, { cwd: pathResolvedBeforeTransaction })
       ;(await tx.doc(host.metadata, known)).title = '@lander'
       await host.need(ConversationsApi).setStanding(tx, known, true)
       return known

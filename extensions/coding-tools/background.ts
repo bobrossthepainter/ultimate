@@ -7,9 +7,10 @@ import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { isMissing, inProcess } from '../../lib/errors.shared.ts'
+import { within } from '../../lib/timers.shared.ts'
 import { readPidFile, stopGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import type { ExecService } from '../exec/api.ts'
+import type { ExecService, ExecTarget } from '../exec/api.ts'
 import { BackgroundGroups } from './api.ts'
 
 export type Started = { conversation: ConversationId; name: string }
@@ -20,25 +21,31 @@ export const startedByThisProcess = (name: string) => name.startsWith(`${process
 const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 export const dropHostNodeEnv = 'unset NODE_ENV'
 
+const sameTarget = (a: ExecTarget, b: ExecTarget) => a.protocol === b.protocol && a.id === b.id
+const pgidLine = /^ultimate-pgid:(\d+)$/m
+
 export async function startBackground(
-  host: Pick<ExtensionHost, 'workHome' | 'notice'>,
+  host: Pick<ExtensionHost, 'home' | 'workHome' | 'notice'>,
   exec: Pick<ExecService, 'start' | 'resolve'>,
   conversation: ConversationId,
   cwd: string,
   command: string,
   signal?: AbortSignal,
 ) {
-  const directory = conversationGroups(host.workHome, String(conversation))
+  const directory = conversationGroups(host.home, String(conversation))
+  const logs = conversationGroups(host.workHome, String(conversation))
   const target = exec.resolve(cwd)
-  if (target.protocol !== 'local' && exec.resolve(directory).id !== target.id)
+  const local = target.protocol === 'local'
+  if (!local && !sameTarget(exec.resolve(logs), target))
     throw new Error(
-      `Background commands on ${target.protocol} target ${target.id} log to ${directory}, which that target cannot see. Set ULTIMATE_WORK_HOME to a folder under ${target.root} and restart Ultimate, or run the command in the foreground.`,
+      `Background commands on ${target.protocol} target ${target.id} log to ${logs}, which that target cannot see. Set ULTIMATE_WORK_HOME to a folder under ${target.root} and restart Ultimate, or run the command in the foreground.`,
     )
   await mkdir(directory, { recursive: true })
+  await mkdir(logs, { recursive: true })
   signal?.throwIfAborted()
   const name = `${process.pid}-${randomUUID()}`
   const pidFile = join(directory, `${name}.pid`)
-  const log = join(directory, `${name}.log`)
+  const log = join(logs, `${name}.log`)
   writeFileSync(log, '')
   const commandFile = join(directory, `${name}.cmd`)
   writeFileSync(commandFile, command)
@@ -47,7 +54,10 @@ export async function startBackground(
     group = exec.start(
       cwd,
       'bash',
-      ['-c', `echo $$\nexec </dev/null >>${quoted(log)} 2>&1\n${dropHostNodeEnv}\n${command}`],
+      [
+        '-c',
+        `${local ? '' : 'echo ultimate-pgid:$$\n'}exec </dev/null >>${quoted(log)} 2>&1\n${dropHostNodeEnv}\n${command}`,
+      ],
       { pidFile },
     )
     if (group.child.pid === undefined) throw new Error('The background command did not start')
@@ -70,10 +80,13 @@ export async function startBackground(
       host.notice(`Background group ${pid}: ${String(error)}`)
     }
   })
-  const pgid = await targetGroup(group.child.stdout, log).catch(async (error: unknown) => {
-    await stop()
-    throw error
-  })
+  const pgid = local
+    ? pid
+    : await targetGroup(group.child.stdout, log, signal).catch(async (error: unknown) => {
+        await stop()
+        throw error
+      })
+  group.child.stdout.resume()
   inProcess(
     'this process owns the group until it exits; a restart sweeps what it recorded',
     group.ended
@@ -92,20 +105,30 @@ export async function startBackground(
   }
 }
 
-function targetGroup(stdout: Readable, log: string) {
-  return new Promise<number>((resolve, reject) => {
-    let read = ''
-    const data = (chunk: Buffer) => {
-      read += chunk.toString()
-      const line = /^(\d+)\n/.exec(read)
-      if (!line) return
-      stdout.off('data', data).off('end', end).resume()
-      resolve(Number(line[1]))
+function targetGroup(stdout: Readable, log: string, signal?: AbortSignal) {
+  let read = ''
+  let data = (_chunk: Buffer) => {}
+  const found = new Promise<number>((resolve, reject) => {
+    data = (chunk: Buffer) => {
+      read = (read + chunk.toString()).slice(-4096)
+      const line = pgidLine.exec(read)
+      if (line) resolve(Number(line[1]))
     }
-    const end = () =>
-      reject(new Error(`The background command did not start; its output is in ${log}`))
-    stdout.on('data', data).once('end', end)
+    stdout
+      .on('data', data)
+      .once('end', () =>
+        reject(new Error(`The background command did not start; its output is in ${log}`)),
+      )
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
   })
+  return within(
+    30_000,
+    found,
+    () =>
+      new Error(
+        `The background command did not report its process group within 30 s; its output is in ${log}`,
+      ),
+  ).finally(() => stdout.off('data', data))
 }
 
 export async function logTail(path: string, lines = 20, chars = 4000) {
@@ -157,13 +180,28 @@ export async function takeStarted(tx: Tx, conversations: ConversationId[]) {
   return taken
 }
 
-export async function stopStarted(home: string, taken: Started[]) {
+export async function stopStarted(home: string, workHome: string, taken: Started[]) {
   for (const { conversation, name } of taken) {
     const pidFile = join(conversationGroups(home, String(conversation)), `${name}.pid`)
     const pid = await readPidFile(pidFile)
     if (pid) await stopGroup(pid, { pidFile })
-    for (const file of [`${name}.log`, `${name}.cmd`])
-      await rm(join(conversationGroups(home, String(conversation)), file), { force: true })
+    await rm(join(conversationGroups(home, String(conversation)), `${name}.cmd`), { force: true })
+    await rm(logOf(workHome, conversation, name), { force: true })
+  }
+}
+
+const groupLog = /^\d+-[0-9a-f-]{36}\.log$/
+const logOf = (workHome: string, conversation: ConversationId | string, name: string) =>
+  join(conversationGroups(workHome, String(conversation)), `${name}.log`)
+
+async function directoriesIn(directory: string) {
+  try {
+    return (await readdir(directory, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  } catch (error) {
+    if (isMissing(error)) return []
+    throw error
   }
 }
 
@@ -184,7 +222,7 @@ export type Swept = {
   log: string
 }
 
-async function unannounced(home: string, keep: (name: string) => boolean) {
+async function unannounced(home: string, workHome: string, keep: (name: string) => boolean) {
   const found: Swept[] = []
   for (const id of await filesIn(groups(home))) {
     const directory = conversationGroups(home, id)
@@ -196,7 +234,7 @@ async function unannounced(home: string, keep: (name: string) => boolean) {
         name,
         pgid: (await readPidFile(join(directory, `${name}.pid`))) ?? null,
         command: await readFile(join(directory, file), 'utf8'),
-        log: join(directory, `${name}.log`),
+        log: logOf(workHome, id, name),
       })
     }
   }
@@ -205,10 +243,11 @@ async function unannounced(home: string, keep: (name: string) => boolean) {
 
 export async function sweepEarlierProcesses(
   home: string,
+  workHome: string,
   keep = startedByThisProcess,
   announce: (swept: Swept) => Promise<void> = async () => {},
 ) {
-  const swept = await unannounced(home, keep)
+  const swept = await unannounced(home, workHome, keep)
   const owed = new Set(swept.flatMap(({ name }) => [`${name}.cmd`, `${name}.log`]))
   for (const id of await filesIn(groups(home))) {
     const directory = conversationGroups(home, id)
@@ -216,6 +255,11 @@ export async function sweepEarlierProcesses(
     for (const file of await filesIn(directory))
       if (!keep(file) && !owed.has(file)) await rm(join(directory, file), { force: true })
   }
+  if (workHome !== home)
+    for (const id of await directoriesIn(groups(workHome)))
+      for (const file of await filesIn(conversationGroups(workHome, id)))
+        if (groupLog.test(file) && !keep(file) && !owed.has(file))
+          await rm(logOf(workHome, id, file.slice(0, -'.log'.length)), { force: true })
   for (const group of swept) {
     await announce(group)
     await rm(join(conversationGroups(home, String(group.conversation)), `${group.name}.cmd`), {

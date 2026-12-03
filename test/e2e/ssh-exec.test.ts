@@ -195,7 +195,7 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
 
   it('logs a background command in the work home under the root and names the pgid a kill on the target stops', async () => {
     const marker = `ssh-exec-background-${process.pid}`
-    const host = { workHome: join(target.root, 'work'), notice: () => {} }
+    const host = { home: join(dir, 'home'), workHome: join(target.root, 'work'), notice: () => {} }
     const started = await startBackground(
       host,
       exec,

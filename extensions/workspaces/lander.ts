@@ -6,7 +6,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
@@ -147,17 +147,19 @@ export const checkPids = (home: string) => join(home, 'lander-checks')
 export const sweepChecks = async (home: string, workHome: string) => {
   const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
   await sweepPidFiles(checkPids(home), isResumedProcessCheck)
-  for (const temp of [checkTemp(workHome, true), checkTemp(workHome, false)]) {
-    const names = await readdir(temp).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return []
+  for (const temp of [checkTemp(home, workHome, true), checkTemp(home, workHome, false)]) {
+    const found = await lstat(temp).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
       throw error
     })
-    for (const name of names)
-      if (!isResumedProcessCheck(name)) await rm(join(temp, name), { recursive: true, force: true })
+    if (!found?.isDirectory()) continue
+    for (const name of await readdir(temp))
+      if (/^\d+-/.test(name) && !isResumedProcessCheck(name))
+        await rm(join(temp, name), { recursive: true, force: true })
   }
 }
-export const checkTemp = (workHome: string, local: boolean) =>
-  local ? join(tmpdir(), `ultimate-lander-${landerHash(workHome)}`) : join(workHome, 'lander-tmp')
+export const checkTemp = (home: string, workHome: string, local: boolean) =>
+  local ? join(tmpdir(), `ultimate-lander-${landerHash(home)}`) : join(workHome, 'lander-tmp')
 
 export async function runLanderCheck(
   exec: ExecService,
@@ -701,7 +703,7 @@ export function createLander(
                   command,
                   checkContext,
                   checkPids(host.home),
-                  checkTemp(host.workHome, exec.resolve(path).protocol === 'local'),
+                  checkTemp(host.home, host.workHome, exec.resolve(path).protocol === 'local'),
                   limitsFor(members[member], limits),
                   base,
                 )

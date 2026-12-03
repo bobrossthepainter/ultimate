@@ -23,8 +23,8 @@ an `install` or `migrate` word) is refused with a hint to split it, so a steer c
 
 A bash call with `background: true` (dev servers, watchers) starts the command in its own process group through
 the exec service's `start` (where the working directory lives) and returns at once with the group id, a log of its output and `kill -- -<pgid>`.
-The pid file and log live in `<work home>/background/<conversation>/` (`ULTIMATE_WORK_HOME`, the home by default), named after the Ultimate process that started them.
-The shell first prints its own pid, the group's id where the command runs, which the result's `kill -- -<pgid>` names: on an ssh-exec target that is the target's group, not the local `ssh`'s. On a target, the work home must be under the same target, else the call refuses.
+The pid and command files live in `<home>/background/<conversation>/`, on this machine only; the log lives in `<work home>/background/<conversation>/` (`ULTIMATE_WORK_HOME`, the home by default), where the command runs. All are named after the Ultimate process that started them.
+On a non-local target the shell first prints `ultimate-pgid:$$`, its group's id there, which the result's `kill -- -<pgid>` names instead of the local `ssh`'s; Ultimate itself stops the local holder, which stops the remote group. There the work home must be on the same target, else the call refuses.
 After spawning, the call commits a check that the conversation and its owners are not concluded, together with the
 group's entry in the root's `coding-tools.background` document (`BackgroundGroups` in `api.ts`) and the event
 `coding-tools.background-started`; a concluded conversation or a failed commit stops the new group at once. The

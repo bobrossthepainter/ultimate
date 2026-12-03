@@ -6,7 +6,7 @@ import type { Source } from '../lib/project-paths.ts'
 import { compareExtensions } from '../lib/discovery.ts'
 import { acquireLock } from '../lib/lock.ts'
 import { identify } from '../lib/process-group.ts'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { FauxProviderHandle } from '@earendil-works/pi-ai/providers/faux'
 import { startPiOtel } from './pi-otel.ts'
@@ -147,7 +147,7 @@ export async function prepareHarness(options: HostOptions, holdWebForSwap?: Hold
   const userHome = options.userHome ?? startedOnOwnUserHome ?? homedir()
   const builds = createBuild(ultimateRoot)
   const home = options.home ?? process.env.ULTIMATE_HOME ?? projectHome(projectRoot, userHome)
-  const workHome = (options.home ? undefined : process.env.ULTIMATE_WORK_HOME) ?? home
+  const workHome = resolve((options.home ? undefined : process.env.ULTIMATE_WORK_HOME) ?? home)
   await mkdir(home, { recursive: true })
   let chapter = await activeChapter(home)
   const runtime = await ModelRuntime.create({
