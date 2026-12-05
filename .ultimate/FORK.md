@@ -121,7 +121,7 @@ so branches adding divergences in parallel do not edit the same lines.
   lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`;
   2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
   `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
-  upstream's `inWorkTree` early return before its routed `exec.git`)
+  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -344,8 +344,8 @@ so branches adding divergences in parallel do not edit the same lines.
 - Touches: `extensions/antigravity-provider/` (restored from upstream's `fe1c9caa^`, its executable read from `acp`'s
   `ULTIMATE_AGY_COMMAND`), `shared/extension-api.ts` (`antigravity-provider` in `defaultOff`), `docs/settings.md`;
   the host-local exec allowlist in `vite.config.ts` names it. Since the 2026-12-02 merge upstream ships its own
-  `extensions/antigravity` (an `antigravity` tool that hands a whole task to the unmodified `agy -p`, which Google's
-  terms permit), so the fork's provider moved to the folder and extension name `antigravity-provider`; its model
+  `extensions/antigravity` (an `antigravity` tool that hands a whole task to Antigravity, since the second 2026-12-05
+  merge through `acp`'s `agy acp` sessions instead of `agy -p`), so the fork's provider moved to the folder and extension name `antigravity-provider`; its model
   provider id stays `antigravity`, so `antigravity/<model>` ids are unchanged. Turning it on takes
   `antigravity-provider` in `extensions.enable`
 - Why: the user decided to keep running Gemini models from the `agy` login as normal Ultimate models (card 751,
