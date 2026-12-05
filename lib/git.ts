@@ -1,7 +1,7 @@
-import { readdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readdir, realpath, stat } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { exec } from './exec.ts'
-import { meansNone } from './errors.shared.ts'
+import { ignoring, isMissing, meansNone } from './errors.shared.ts'
 
 export type GitOptions = { cwd: string; timeout?: number; maxBuffer?: number; signal?: AbortSignal }
 
@@ -11,14 +11,22 @@ export type Run = (
   options: GitOptions & { maxBuffer: number; timeout: number },
 ) => Promise<{ stdout: string }>
 
+export const slowGitTimeoutMs = 300_000
+
 export const gitWith =
   (run: Run) =>
   async (cwd: string | GitOptions, ...args: string[]) => {
-    const options = typeof cwd === 'string' ? { cwd } : cwd
+    const { timeout = 30000, ...options } = typeof cwd === 'string' ? { cwd } : cwd
     const { stdout } = await run('git', args, {
-      timeout: 30000,
       maxBuffer: 1024 * 1024,
       ...options,
+      timeout,
+    }).catch((error: Error & { killed?: boolean }) => {
+      if (!error.killed) throw error
+      throw new Error(
+        `git ${args[0]} timed out after ${timeout / 1000} s in ${options.cwd}; run it there by hand to see how long it takes`,
+        { cause: error },
+      )
     })
     return stdout.trim()
   }
@@ -34,6 +42,13 @@ export async function refFiles(cwd: string, gitIn: Git, branch?: string) {
     ? `refs/heads/${branch}`
     : await gitIn(cwd, 'symbolic-ref', '--quiet', 'HEAD').catch(meansNone)
   return [join(gitDir, 'HEAD'), join(common, 'packed-refs'), ...(ref ? [join(common, ref)] : [])]
+}
+
+export async function inWorkTree(cwd: string): Promise<boolean> {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (await stat(join(dir, '.git')).then(() => true, ignoring(isMissing))) return true
+    if (dirname(dir) === dir) return false
+  }
 }
 
 export const noRepository = 'Isolation needs a Git repository'

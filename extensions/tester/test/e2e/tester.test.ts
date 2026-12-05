@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
-import type { ConversationId } from '@earendil-works/pi-durable'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { ROOT_CONVERSATION_ID, type ConversationId } from '@earendil-works/pi-durable'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { context } from '../../../../server/harness.ts'
 import { fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
+import { PendingWork } from '../../../coding-tools/api.ts'
 import { TestResultEntry } from '../../refs.ts'
 
 type Server = Awaited<ReturnType<typeof fauxServer>>
@@ -35,6 +36,7 @@ beforeEach(async () => {
   )
 })
 afterEach(async () => {
+  vi.useRealTimers()
   for (const server of servers.splice(0)) await server.close()
   await removeTemp(directory)
 })
@@ -54,14 +56,17 @@ async function boot() {
 const create = async (server: Server) =>
   (await post(server, '/api/conversations', {})).data.id as ConversationId
 
-/** Each user input naming a command calls `test` with it; every other request (results, summaries) gets "ok". */
+/** A user input `Run: <command>` calls `test` with it, `Wait: <command>` with `wait: true`; every other request gets "ok". */
 function answer(server: Server) {
   const reply: FauxResponseFactory = (request) => {
     const last = request.messages.at(-1)
     const text = last?.role === 'user' && typeof last.content === 'string' ? last.content : ''
-    const command = /^Run: (.*)$/s.exec(text)?.[1]
+    const [, how, command] = /^(Run|Wait): (.*)$/s.exec(text) ?? []
     return command
-      ? fauxAssistantMessage([fauxToolCall('test', { command })], { stopReason: 'toolUse' })
+      ? fauxAssistantMessage(
+          [fauxToolCall('test', how === 'Wait' ? { command, wait: true } : { command })],
+          { stopReason: 'toolUse' },
+        )
       : fauxAssistantMessage('ok')
   }
   server.host.faux!.setResponses(Array.from({ length: 100 }, () => reply))
@@ -95,6 +100,18 @@ async function nodeTest(name: string, body: string) {
   return `node --test ${name}`
 }
 
+const printsThenWaits = (name: string) =>
+  nodeTest(
+    name,
+    "console.log('first')\nwhile (!existsSync('signals/go')) await new Promise((r) => setTimeout(r, 50))",
+  )
+
+const logged = async (server: Server, text: string) =>
+  until(async () => {
+    const [log] = await logs(server)
+    return !!log && (await readFile(join(server.host.home, 'tester', log), 'utf8')).includes(text)
+  })
+
 const logs = async (server: Server) =>
   (await readdir(join(server.host.home, 'tester')).catch(() => [])).filter((file) =>
     file.endsWith('.log'),
@@ -121,13 +138,20 @@ it('joins an identical request to the running one, and reuses a pass of the same
     'waits.test.mjs',
     "while (!existsSync('signals/go')) await new Promise((r) => setTimeout(r, 50))",
   )
+  const pending = async () =>
+    (await server.harness.snapshot(PendingWork, ROOT_CONVERSATION_ID, context))?.pending
   await callTest(server, first, command)
+  const firstWaiter = (await pending())?.[first]
+  expect(Object.entries(firstWaiter ?? {})).toEqual([[expect.stringMatching(/^\d+$/), 'test']])
   await callTest(server, second, command)
+  expect(await pending()).toEqual({ [first]: firstWaiter, [second]: firstWaiter })
   expect(await logs(server)).toHaveLength(1)
   await writeFile(join(project, 'signals/go'), '')
   const [one] = await delivered(server, first, 1)
   const [two] = await delivered(server, second, 1)
   expect(one.data.run).toBe(two.data.run)
+  expect(firstWaiter).toEqual({ [one.data.run]: 'test' })
+  expect(await pending()).toEqual({})
   expect(one.data.reused).toBeUndefined()
 
   await callTest(server, first, command)
@@ -166,4 +190,52 @@ it('refuses a compound command', async () => {
     '`test` runs one test command in your working directory',
   )
   expect(await logs(server)).toHaveLength(0)
+})
+
+it('tells an agent a steer released that the run is still going, with its id, time so far and last lines', async () => {
+  const server = await boot()
+  const id = await create(server)
+  const handle = (await server.harness.conversation(id, context))!
+  const command = await printsThenWaits('steered.test.mjs')
+  const turn = await handle.submit({ type: 'input', content: `Wait: ${command}` }, context)
+  await logged(server, 'first')
+  await handle.submit({ type: 'input', content: 'why so long?', whenBusy: 'steer' }, context)
+  await turn.wait(context)
+  await handle.waitForIdle(context)
+  const released = JSON.stringify(
+    (await handle.context(context)).entries.find((entry) => entry.kind === 'pi.tool-result')?.model,
+  )
+  expect(released).toMatch(/is still running \(\d+(\.\d)?(ms|s) so far\)/)
+  expect(released).toContain('first')
+  await writeFile(join(project, 'signals/go'), '')
+  const [result] = await delivered(server, id, 1)
+  expect(released).toContain(`Test run ${result.data.run} is still running`)
+  expect(released).toContain(`Log: ${result.data.log}`)
+})
+
+it('counts a run from its first start when a restart ran it again, and says so', async () => {
+  const server = await boot()
+  const id = await create(server)
+  await callTest(server, id, await printsThenWaits('restarted.test.mjs'))
+  await logged(server, 'first')
+  await server.close()
+  servers.splice(0)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.now() + 3_600_000)
+  await writeFile(join(project, 'signals/go'), '')
+  const [result] = await delivered(await boot(), id, 1)
+  expect(result.data.ms).toBeGreaterThanOrEqual(3_600_000)
+  expect(result.data.note).toContain('Ultimate restarted during the run')
+})
+
+it('stops a run that prints nothing for tester.idleTimeout seconds and reports it failed', async () => {
+  await mkdir(join(project, '.ultimate'))
+  await writeFile(join(project, '.ultimate/settings.json'), '{ "tester": { "idleTimeout": 1 } }\n')
+  const server = await boot()
+  const id = await create(server)
+  await callTest(server, id, await printsThenWaits('hangs.test.mjs'))
+  const [result] = await delivered(server, id, 1)
+  expect(result.data.status).toBe('failed')
+  expect(result.data.note).toContain('Stopped: no output for 1.0s')
+  expect(result.data.note).toContain('tester.idleTimeout')
 })

@@ -15,6 +15,7 @@ import type { Context } from '@earendil-works/chord/context'
 import { withAbortSignal } from '@earendil-works/chord/context'
 import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { debounce, deadline } from '../../lib/timers.shared.ts'
+import { slowGitTimeoutMs } from '../../lib/git.ts'
 import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
@@ -301,7 +302,9 @@ const failure = (error: unknown) => {
     .slice(-3000)
 }
 const remote = (exec: ExecService, cwd: string, signal: AbortSignal, ...args: string[]) =>
-  exec.git({ cwd, signal, timeout: 300000 }, ...args)
+  exec.git({ cwd, signal, timeout: slowGitTimeoutMs }, ...args)
+const rewriteTree = (exec: ExecService, cwd: string, ...args: string[]) =>
+  exec.git({ cwd, timeout: slowGitTimeoutMs }, ...args)
 
 type CheckedIntegration = {
   base: string
@@ -379,9 +382,9 @@ export function createLander(
       serializeSourceWrites,
       tip,
     )
-    await exec.git(path, 'reset', '--hard', '-q')
-    await exec.git(path, 'checkout', '-q', '--detach', '--force', tip)
-    await exec.git(path, 'clean', '-fdq')
+    await rewriteTree(exec, path, 'reset', '--hard', '-q')
+    await rewriteTree(exec, path, 'checkout', '-q', '--detach', '--force', tip)
+    await rewriteTree(exec, path, 'clean', '-fdq')
     return path
   }
 
@@ -637,12 +640,13 @@ export function createLander(
                 hint: string,
               ) => {
                 try {
-                  await exec.git(path, 'merge', '--no-edit', '-m', message, commit)
+                  await rewriteTree(exec, path, 'merge', '--no-edit', '-m', message, commit)
                   return false
-                } catch {
+                } catch (error) {
                   const conflicts = await exec.git(path, 'diff', '--name-only', '--diff-filter=U')
-                  await exec.git(path, 'merge', '--abort').catch(overshadowed)
-                  await fail(reason, conflicts, hint)
+                  await rewriteTree(exec, path, 'merge', '--abort').catch(overshadowed)
+                  if (conflicts) await fail(reason, conflicts, hint)
+                  else await fail(`merging ${commit.slice(0, 7)} failed`, failure(error))
                   return true
                 }
               }
@@ -823,7 +827,14 @@ export function createLander(
                 .find((record) => record.includes(`branch refs/heads/${target}`))?.[0]
                 .slice('worktree '.length)
               if (checkoutHoldingTargetBranch)
-                await exec.git(checkoutHoldingTargetBranch, 'merge', '-q', '--ff-only', integrated)
+                await rewriteTree(
+                  exec,
+                  checkoutHoldingTargetBranch,
+                  'merge',
+                  '-q',
+                  '--ff-only',
+                  integrated,
+                )
               else await exec.git(source, 'update-ref', `refs/heads/${target}`, integrated, base)
             } catch (error) {
               refused = failure(error)

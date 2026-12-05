@@ -1,6 +1,7 @@
 import { lstat, readlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ExecService } from '../exec/api.ts'
+import { inWorkTree } from '../../lib/git.ts'
 import { errnoCode, meansNone } from '../../lib/errors.shared.ts'
 import type { ReviewDiff, ReviewFile, ReviewKind } from './refs.ts'
 
@@ -265,11 +266,16 @@ async function untracked(exec: ExecService, top: string, signal?: AbortSignal) {
 export async function reviewDiff(cwd: string, spec: string, options: Options): Promise<ReviewDiff> {
   if (typeof spec !== 'string' || !spec.trim()) throw new Error('Expected a spec')
   const { exec } = options
-  const top = await exec
-    .git({ cwd, signal: options.signal }, 'rev-parse', '--show-toplevel')
-    .catch(() => {
-      throw new Error(`No Git repository in ${cwd}`)
-    })
+  if (!(await inWorkTree(cwd)))
+    return {
+      spec,
+      kind: 'uncommitted',
+      title: `Not a Git repository in ${cwd}`,
+      patch: '',
+      files: [],
+      noRepository: true,
+    }
+  const top = await exec.git({ cwd, signal: options.signal }, 'rev-parse', '--show-toplevel')
   const side = await sides(top, spec.trim(), options)
   const changes = await tracked(exec, top, side.base, side.head, options.signal)
   if (side.kind === 'uncommitted') {

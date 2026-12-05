@@ -34,7 +34,7 @@ import {
   concludeIn,
   subject,
 } from '../../../conversations/server.ts'
-import { concludedIn } from '../../../conversations/projection.ts'
+import { concludedIn, concludedOnceIn } from '../../../conversations/projection.ts'
 import { ConversationsApi } from '../../../conversations/api.ts'
 import type { ConversationsService } from '../../../conversations/api.ts'
 import { setAutomaticSummaries, Summaries } from '../../../conversations/summary.ts'
@@ -1105,6 +1105,7 @@ async function concluding() {
       subject: async () => ({}),
       concludeIn: (tx, ids, by) => concludeIn(f.host, tx, ids, by),
       concludedIn,
+      concludedOnceIn,
     }),
   )
   f.prepared.registry.install(lineage(f.host))
@@ -2021,6 +2022,23 @@ it.concurrent('lands only the commit every check ran on, never one added to its 
   await held.release()
   const [report] = await submitted(f, id)
   expect(report).toContain('was not landed: the integration checkout changed during checks')
+  expect(await git(f.projectRoot, 'rev-parse', 'HEAD')).toBe(head)
+})
+
+it.concurrent('reports a merge that fails without conflicts by its error, not as a conflict', async () => {
+  const f = await fixture()
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const tip = await commit((await f.service.get(id, context))!.path)
+  const head = await git(f.projectRoot, 'rev-parse', 'HEAD')
+  const merge = await holdGit(f.projectRoot, 'merge', true)
+  await f.service.submit(id, 'None', context)
+  await merge.started()
+  await merge.release()
+  const [report] = await submitted(f, id)
+  expect(report).toContain(`was not landed: merging ${tip.slice(0, 7)} failed:`)
+  expect(report).toContain('update aborted by the reference-transaction hook')
+  expect(report).not.toContain('conflicts')
   expect(await git(f.projectRoot, 'rev-parse', 'HEAD')).toBe(head)
 })
 

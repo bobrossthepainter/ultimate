@@ -1,6 +1,8 @@
 import type { ConversationId } from '@earendil-works/pi-durable'
+import { cell } from '../../../lib/cell.web.ts'
 import { registry, replaceNextSelection, store, uiState } from './client.ts'
 import { errorMessage } from './format.ts'
+import { isMacDesktop } from './keys.ts'
 import { writerNow, writingAs } from './writer.ts'
 import {
   HOME,
@@ -13,7 +15,7 @@ import {
 } from './registry.ts'
 import type { CommandItem } from './registry.ts'
 import type { UiState } from './store.ts'
-import type { CommandContribution, UltimateActions, UltimateContext } from './types.ts'
+import type { CommandContribution, ShortcutMap, UltimateActions, UltimateContext } from './types.ts'
 import { overlays, viewport } from './viewport.ts'
 import type { Viewport } from './viewport.ts'
 
@@ -30,6 +32,8 @@ export const shellKeys = {
   sidebarWidth: 'shell.sidebarWidth',
 
   dock: 'shell.dock',
+
+  modifierHints: 'shell.modifierHints',
 } as const
 
 export function shownSurface(
@@ -206,6 +210,16 @@ const core: CommandContribution[] = [
     when: () => layout.has('sidebar') && slotItems(registry.getSnapshot(), 'sidebar').length > 0,
     run: (context) => context.toggleSidebar(),
   },
+  ...(isMacDesktop
+    ? [
+        {
+          id: 'ultimate.modifierHints',
+          title: 'Toggle shortcut hints while ⌘ is held',
+          run: () =>
+            uiState.set(shellKeys.modifierHints, uiState.get(shellKeys.modifierHints) === false),
+        },
+      ]
+    : []),
 ]
 const coreCommands: CommandItem[] = core.map((command) => ({
   ...command,
@@ -213,16 +227,25 @@ const coreCommands: CommandItem[] = core.map((command) => ({
   extension: 'core',
 }))
 
-export function allCommands(records = registry.getSnapshot()): CommandItem[] {
-  return commandItems(records, [
-    ...coreCommands,
-    ...surfaceItems(records).map((surface, index) => ({
-      id: `ultimate.surface.${surface.id}`,
-      title: `Switch to ${surface.title}`,
-      keys: index < 9 ? `mod+${index + 1}` : undefined,
-      group: 'Surfaces',
-      extension: surface.extension,
-      run: () => actions.showSurface(surface.id),
-    })),
-  ])
+export const shortcutMap = cell<ShortcutMap>({})
+
+export function allCommands(
+  records = registry.getSnapshot(),
+  shortcuts = shortcutMap.get(),
+): CommandItem[] {
+  return commandItems(
+    records,
+    [
+      ...coreCommands,
+      ...surfaceItems(records).map((surface, index) => ({
+        id: `ultimate.surface.${surface.id}`,
+        title: `Switch to ${surface.title}`,
+        keys: index < 9 ? `mod+${index + 1}` : undefined,
+        group: 'Surfaces',
+        extension: surface.extension,
+        run: () => actions.showSurface(surface.id),
+      })),
+    ],
+    shortcuts,
+  )
 }

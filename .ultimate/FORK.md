@@ -118,7 +118,10 @@ so branches adding divergences in parallel do not edit the same lines.
   through `exec.start`/`exec.run`, the lander's stale-ref diff reads through `exec.git`, upstream's `antigravity` tool
   starts `agy -p` with a local `spawnGroup` (host-local allowlist, like `acp`), and `lint/ultimate.ts` no longer bans
   importing `runGroup`, which spawns only through the `start` it is given; second 2026-12-02 merge: upstream's
-  lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`)
+  lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`;
+  2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
+  `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
+  upstream's `inWorkTree` early return before its routed `exec.git`)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -299,7 +302,10 @@ so branches adding divergences in parallel do not edit the same lines.
   `.ultimate/skills/preview-demo/`, `skills/ui-preview-round/SKILL.md`, `extensions/instance/test/e2e/instance.test.ts`.
   Since the 2026-11-16 merge, start writes upstream's crash pid file before publishing to Caddy, and stop unpublishes
   after the pid-file-aware `stopGroup`. Since the second 2026-12-02 merge `previewEnv` sets upstream's
-  `PI_CODING_AGENT_DIR` (a preview's own Pi config) beside the fork's Caddy `port`
+  `PI_CODING_AGENT_DIR` (a preview's own Pi config) beside the fork's Caddy `port`. Since the 2026-12-05 merge the
+  Caddy link and switcher sit on upstream's `previewFrameUrl` (tailnet framing): `reachable` is the fallback when no
+  frame URL fits, the switcher lists a Caddy preview it cannot frame and opens it in a tab, `list` goes through
+  upstream's `listedPreviews` with the `caddy` field, and `previewEnv` gets upstream's `parentOrigins`
 - Why: Previews were reachable only on loopback, so their links were useless from other LAN devices. When the host
   project is served by Caddy, `instance start` and the preview demo publish the preview at
   `https://<domain>:9490–9499`, and that link is the one handed to the user; without Caddy nothing changes

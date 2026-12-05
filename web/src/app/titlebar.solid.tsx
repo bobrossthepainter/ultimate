@@ -8,7 +8,7 @@ import { actions } from '../sdk/actions.ts'
 import { Contribution, ContributedIcon, Slot } from '../sdk/contribution.solid.tsx'
 import { HOME, slotItems, surfaceItems } from '../sdk/registry.ts'
 import { inlineFailure, SurfaceMenu, useHeaderShown, wordmark } from './header.solid.tsx'
-import { Shortcut } from './palette.solid.tsx'
+import { CommandKeys, ShortcutCap, useCommandKeys } from './palette.solid.tsx'
 import { isPreview, projectName } from './project.ts'
 import { sidebarWidthBeyondPhone as alignSurfaceTabsWithSidebar } from './shell.solid.tsx'
 
@@ -116,10 +116,11 @@ function SurfaceItems() {
   const extensions = useExtensions()
   const surfaces = createMemo(() => surfaceItems(extensions()))
   const shown = useStore((state) => state.ui.surface?.id)
+  const keysOf = useCommandKeys()
   return (
     <nav class="flex h-[35px] shrink-0 items-stretch gap-4 max-md:hidden" data-ui="surface-tabs">
       <For each={surfaces()} keyed={(surface) => `${surface.extension}:${surface.id}`}>
-        {(surface, index) => {
+        {(surface) => {
           const active = () => surface().id === shown()
           const show = () => actions.showSurface(surface().id)
           const tab = (trigger: Record<string, unknown> = { onClick: show }) => (
@@ -135,6 +136,10 @@ function SurfaceItems() {
               size={null}
               variant={null}
             >
+              <ShortcutCap
+                class="-mr-1.5 in-data-mod-held:mr-0"
+                command={`ultimate.surface.${surface().id}`}
+              />
               {surface().title}
               <Show when={surface().badge}>
                 {(badge) => (
@@ -152,12 +157,15 @@ function SurfaceItems() {
             </Button>
           )
           return (
-            <Show when={index() < 9} fallback={tab()}>
+            <Show
+              when={surface().description || keysOf(`ultimate.surface.${surface().id}`)}
+              fallback={tab()}
+            >
               <Tooltip delay={400}>
                 <TooltipTrigger onClick={show} render={(trigger) => tab(trigger)} />
                 <TooltipContent class="flex items-center gap-2">
                   {surface().description ?? surface().title}
-                  <Shortcut keys={`mod+${index() + 1}`} />
+                  <CommandKeys command={`ultimate.surface.${surface().id}`} />
                 </TooltipContent>
               </Tooltip>
             </Show>
@@ -202,7 +210,7 @@ export function TitleBar() {
             variant="ghost"
           >
             commands
-            <Shortcut keys="mod+k" />
+            <CommandKeys command="ultimate.palette" />
           </Button>
           <Button
             aria-label="Show commands"

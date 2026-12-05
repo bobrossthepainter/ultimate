@@ -109,7 +109,14 @@ function Tree() {
     const visit = (parent: ConversationId) => {
       for (const id of branches().get(parent) ?? []) {
         if (data.hidden().has(id)) continue
-        if (inFlight(data.byConversation(id), data.index(), data.working().has(id), landings()))
+        if (
+          inFlight(
+            data.byConversation(id),
+            data.index(),
+            data.underway(id) !== undefined,
+            landings(),
+          )
+        )
           open.add(id)
         visit(id)
       }
@@ -124,17 +131,6 @@ function Tree() {
     const started = useDocOf(() => id, StartedDoc)
     return () => ({ id, by: started()?.by })
   })
-  const standingFlights = createMemo(() => {
-    const standing = new Set(Object.values(data.standingIds() ?? {}))
-    const result = new Map<ConversationId, ConversationId[]>()
-    for (const starter of starters()) {
-      const { id, by } = starter()
-      if (by === undefined || by === data.ultimateId() || !standing.has(by)) continue
-      result.set(by, [...(result.get(by) ?? []), id])
-    }
-    return result
-  })
-  const nested = createMemo(() => new Set([...standingFlights().values()].flat()))
   const standingName = (id: ConversationId) =>
     Object.entries(data.standingIds() ?? {}).find(([, standing]) => standing === id)?.[0] ??
     `#${id}`
@@ -164,6 +160,17 @@ function Tree() {
         (a, b) => Number(b.label === 'lander') - Number(a.label === 'lander') || a.id - b.id,
       ),
   )
+  const standingFlights = createMemo(() => {
+    const shown = new Set(agents().map((agent) => agent.id))
+    const result = new Map<ConversationId, ConversationId[]>()
+    for (const starter of starters()) {
+      const { id, by } = starter()
+      if (by === undefined || !shown.has(by)) continue
+      result.set(by, [...(result.get(by) ?? []), id])
+    }
+    return result
+  })
+  const nested = createMemo(() => new Set([...standingFlights().values()].flat()))
   const summary = createMemo(() => {
     const id = data.shownTop()
     if (
@@ -452,7 +459,7 @@ function ConversationTree(props: TreeProps) {
           <StandingRow id={props.id} />
         </Match>
         <Match when={root()}>
-          <MemoryRow id={props.id} working={data.working().get(props.id) === 'self'} />
+          <MemoryRow id={props.id} working={data.busy(props.id)} />
         </Match>
       </Switch>
       <Show when={!props.nested}>
@@ -529,7 +536,7 @@ function StandingRow(props: { id?: ConversationId }) {
   )
   const title = useAgentTitle(name)
   const shown = () => props.id !== undefined && props.id === data.shownTop()
-  const busy = () => props.id !== undefined && data.working().has(props.id)
+  const busy = () => props.id !== undefined && data.underway(props.id) !== undefined
   const landing = () =>
     lander() &&
     data
@@ -547,7 +554,7 @@ function StandingRow(props: { id?: ConversationId }) {
           id,
           kind: isUltimate() ? ('primary' as const) : ('other' as const),
           runState: data.row(id)?.runState,
-          busy: busy() || data.underway(id),
+          busy: busy(),
           parked: data.parked(id),
         }
   })

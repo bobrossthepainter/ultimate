@@ -34,6 +34,7 @@ export {
   overlays,
   refreshModels,
   runCommand,
+  setShortcuts,
   setUiState,
   showSurface,
   switchConversation,
@@ -69,6 +70,7 @@ export {
 } from './hooks.ts'
 export {
   AnswerSpeaker,
+  AnswerText,
   codeBlockRenderers,
   ComposerPlaceholder,
   ComposerRedirect,
@@ -134,6 +136,7 @@ export type {
   AuthPrompt,
   CodeBlockRenderer,
   CommandContribution,
+  CommandItem,
   CompactRow,
   CompactSummaryProps,
   ComposerTarget,
@@ -158,6 +161,7 @@ export type {
   SolidEntryProps,
   SolidInboxProps,
   SolidToolProps,
+  ShortcutMap,
   SystemInfo,
   ToolCallView,
   UltimateActions,

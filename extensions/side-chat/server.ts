@@ -36,7 +36,7 @@ import { defineEffect } from '../../lib/effect.ts'
 import { transcribe as transcribeAudio, transcriber } from '../../lib/transcribe.ts'
 import { imagesOf, isInput } from '../../lib/entries.shared.ts'
 import { offsetEntryId, parseConversationId } from '../../lib/ids.shared.ts'
-import { openQuestion as isOpenQuestion } from '../../lib/message-state.shared.ts'
+import { answerable, openQuestion as isOpenQuestion } from '../../lib/message-state.shared.ts'
 import { checkReply, replyText } from '../../lib/question-answers.ts'
 import {
   cardKey,
@@ -48,7 +48,7 @@ import {
 } from '../../lib/question-cards.shared.ts'
 import type { CardState } from '../../lib/question-cards.shared.ts'
 import { UiState } from '../../shared/ui-state.ts'
-import type { Device } from '../../shared/events.ts'
+import type { Device, Writer } from '../../shared/events.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import {
   answerIncludingClosingToolResults,
@@ -482,18 +482,20 @@ async function answerCard(
   taskId: TaskId,
   ctx: Context,
 ) {
-  const stillOpen = () =>
+  const stillAnswerable = () =>
     host.harness().commit(async (tx) => {
       const message = await questionMessage(tx, reply.message)
-      return message !== undefined && isOpenQuestion(message)
+      return message !== undefined && answerable(message)
     }, ctx)
-  if (await stillOpen())
+  try {
     await host
       .need(MessagesApi)
       .answer(reply.message, reply.text, ctx, reply.device, { taskId, callId: 'answer' })
-      .catch(async (error: unknown) => {
-        if (await stillOpen()) throw error
-      })
+    return true
+  } catch (error) {
+    if (await stillAnswerable()) throw error
+    return false
+  }
 }
 
 const DraftReceipts = defineDoc<{ calls: string[] }>({
@@ -531,7 +533,7 @@ const draftAnswersTool = defineTool({
       if (fork.question === undefined) throw new Error('Only a question side chat drafts answers')
       if (fork.ending || fork.ended) throw new Error('This side chat is ending')
       const message = await questionMessage(tx, fork.question)
-      if (!message || !isOpenQuestion(message))
+      if (!message || !answerable(message))
         throw new Error('The question is no longer open; nothing to fill in')
       const questions = message.questions ?? []
       if (
@@ -646,6 +648,7 @@ function spoken(turn: SideChatTurn, fork: SideChatFork) {
 
 async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
   const turns: string[] = []
+  let writer: Partial<Writer> = {}
   let cursor: Cursor | undefined
   do {
     const page = await tx.scanEntries(
@@ -658,7 +661,11 @@ async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
       cursor,
     )
     for (const entry of page.items)
-      if (SideChatTurnEntry.is(entry)) turns.push(spoken(entry.data, fork))
+      if (SideChatTurnEntry.is(entry)) {
+        turns.push(spoken(entry.data, fork))
+        const { device, login, zone } = entry.data
+        writer = device ? { device, ...(login ? { login } : {}), ...(zone ? { zone } : {}) } : {}
+      }
     cursor = page.next
   } while (cursor)
   const said = turns.map((turn) => turn.trim()).filter(Boolean)
@@ -666,7 +673,7 @@ async function wordsOf(tx: Tx, session: ConversationId, fork: SideChatFork) {
   let size = 0
   while (kept < said.length && (kept === 0 || size + said.at(-1 - kept)!.length <= MAX_WORDS))
     size += said.at(-1 - kept++)!.length
-  return { words: said.slice(said.length - kept), earlier: said.length - kept }
+  return { words: said.slice(said.length - kept), earlier: said.length - kept, writer }
 }
 
 const unwrap = <T extends object>(args: unknown) =>
@@ -795,7 +802,7 @@ export const actions = {
       throw new Error('Expected a message id')
     return openOnQuestion(host, message)
   }),
-  answer: implementAction(AnswerAction, async (args, { host, device }) => {
+  answer: implementAction(AnswerAction, async (args, { host, device, writer }) => {
     const { source, fork, message, answer } = unwrap<{
       source: unknown
       fork: unknown
@@ -824,12 +831,12 @@ export const actions = {
       reply: {
         message: question,
         text: replyText(answer, card?.questions ?? []),
-        ...(device ? { device } : {}),
+        ...(writer && device ? { device } : {}),
       },
     })
     return { conversation: id }
   }),
-  turn: implementAction(TurnAction, async (args, { host }) => {
+  turn: implementAction(TurnAction, async (args, { host, writer }) => {
     const {
       key,
       text,
@@ -897,6 +904,7 @@ export const actions = {
       ...(typeof hint === 'string' && hint.trim() ? { hint: hint.trim() } : {}),
       ...(pictures.length ? { images: pictures.length } : {}),
       ...(typeof page === 'string' && page ? { page } : {}),
+      ...writer,
     }
     const words =
       typeof audio === 'string'
@@ -1253,13 +1261,15 @@ function quietTask(host: ExtensionHost) {
             ctx,
           )
         }
-        if (fork.ending?.reason === 'answered')
-          await answerCard(host, fork.ending.reply, task.id, ctx)
+        const answerNotSent =
+          fork.ending?.reason === 'answered' &&
+          !(await answerCard(host, fork.ending.reply, task.id, ctx))
         await rm(recordings(host, id), { recursive: true, force: true })
         await runtime.commit(async (tx) => {
           const state = await tx.doc(Fork, id)
           const session = await tx.doc(Session, ROOT_CONVERSATION_ID)
-          if (session.sessions?.[source]?.id === id) session.sessions[source] = { last }
+          if (session.sessions?.[source]?.id === id)
+            session.sessions[source] = { last: answerNotSent ? { ...last, answerNotSent } : last }
           state.ended = true
           delete state.ending
           delete state.quiet
@@ -1476,7 +1486,8 @@ export default function sideChatExtension(host: ExtensionHost) {
                   .toReversed()
               : []
             if (shared.length) handoff.images = shared.length
-            const { words, earlier } = await wordsOf(tx, api.conversationId, session)
+            const { words, earlier, writer } = await wordsOf(tx, api.conversationId, session)
+            Object.assign(handoff, writer)
             if (words.length) handoff.words = words
             if (earlier) handoff.earlier = earlier
             const latest = (await tx.scanEntries({ conversationId: api.conversationId }, 1))

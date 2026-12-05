@@ -30,13 +30,29 @@ import { EVENT_FEED } from '../../../shared/events.ts'
 import type { EventData, EventRecord, EventToken } from '../../../shared/events.ts'
 import { deadline, every } from '../../../lib/timers.shared.ts'
 import type { Cancel } from '../../../lib/timers.shared.ts'
-import { actions, allCommands, regionKeys, regionOpenOn, shellKeys } from './actions.ts'
+import {
+  actions,
+  allCommands,
+  regionKeys,
+  regionOpenOn,
+  shellKeys,
+  shortcutMap,
+} from './actions.ts'
 import type { Region } from './actions.ts'
 import type { CommandItem, ExtensionRecord } from './registry.ts'
 import { HOME, panelItems, shownPanels } from './registry.ts'
 import { ROOT } from './api.ts'
 import type { ActionArgs, ActionError } from './api.ts'
-import { api as client, reads, registry, reportCompact, store, uiAgent, uiState } from './client.ts'
+import {
+  api as client,
+  controlWaiter,
+  reads,
+  registry,
+  reportCompact,
+  store,
+  uiAgent,
+  uiState,
+} from './client.ts'
 import { events } from './events.ts'
 import { errorMessage } from './format.ts'
 import { restartAccepted, restartPhase, restartTimedOut } from './restart.ts'
@@ -46,7 +62,7 @@ import { extensionUiKey, writeUiState } from './ui-state.ts'
 import type { UiUpdate, Widen } from './ui-state.ts'
 import type { State } from './store.ts'
 import { compactDocs, compactTools } from './registry.ts'
-import type { CompactDocs, CompactRow, ComposerTarget } from './types.ts'
+import type { CompactDocs, CompactRow, ComposerTarget, ShortcutMap } from './types.ts'
 import type { ConversationSummary } from '../../../shared/protocol.ts'
 import type { ToolCall } from '@earendil-works/pi-ai'
 import type { TranscriptFrame } from './transcript-frame.ts'
@@ -55,8 +71,8 @@ import type { Viewport } from './viewport.ts'
 
 export { api, bundle, holdReload, switched } from './client.ts'
 /**
- * This page's ui-sdk agent bridge (`snapshot`, `query`), with the `act` the browser tool's `ui` steps use, so a label
- * that exactly names one control acts on it: to run an agent's UI steps on the user's own page.
+ * This page's ui-sdk agent bridge (`snapshot`, `query`, `act`) for running an agent's UI steps on the user's own page.
+ * `until` waits for the mounted surface and its reads, then for a check to return a value as controls change.
  */
 export const pageAgent = () => {
   const bridge = uiAgent.bridge()
@@ -64,6 +80,7 @@ export const pageAgent = () => {
     snapshot: () => bridge.snapshot(),
     query: bridge.query,
     act: uiAgent.act,
+    until: controlWaiter.until,
   }
 }
 /** The page's event bus: `events.emit('secrets:open', { name })`; subscribe for a component's life with `useEvent`. */
@@ -140,15 +157,18 @@ export type {
   SolidInboxProps,
   SolidEntryProps,
   SolidToolProps,
+  ShortcutMap,
   ToolCallView,
 } from './types.ts'
+export type { CommandItem } from './registry.ts'
 /**
  * The points the core reads: a run's start, the parked runs, a message's reference, the upload target, the empty
- * transcript, the transcript's marks, the composer's placeholder and talk shortcut, a conversation's kind, a final answer's speaker and where
+ * transcript, the transcript's marks, the composer's placeholder and talk shortcut, a conversation's kind, a final answer's speaker and text, and where
  * an error card sends its report.
  */
 export {
   AnswerSpeaker,
+  AnswerText,
   ComposerPlaceholder,
   ConversationKind,
   Dictation,
@@ -514,9 +534,14 @@ export const useReady = once((): Accessor<ReturnType<typeof registry.getReady>> 
 })
 
 /** Core and extension commands, as the palette lists them. */
-export const useCommands = once((): Accessor<CommandItem[]> =>
-  createMemo(() => allCommands(useExtensions()())),
-)
+export const useCommands = once((): Accessor<CommandItem[]> => {
+  const [shortcuts, setMap] = createSignal(shortcutMap.get())
+  shortcutMap.subscribe(() => setMap(shortcutMap.get()))
+  return createMemo(() => allCommands(useExtensions()(), shortcuts()))
+})
+
+/** Applies the user's shortcuts to every command, replacing the last map: `{ id: keys }`, `null` turns one off. */
+export const setShortcuts = (shortcuts: ShortcutMap) => shortcutMap.set(shortcuts)
 
 /** How much room the window has: `phone`, `tablet` or `desktop`. */
 export const useViewport = once((): Accessor<Viewport> => {

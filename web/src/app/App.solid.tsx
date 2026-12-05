@@ -21,6 +21,7 @@ import { rendered } from '../sdk/resume.ts'
 import { ExtensionErrors, StackedFailure } from './error-stack.solid.tsx'
 import { Header } from './header.solid.tsx'
 import { installShortcuts } from './keyboard.ts'
+import { installModifierHint } from './modifier-hint.ts'
 import { CommandPalette } from './palette.solid.tsx'
 import { projectTitle } from './project.ts'
 import { Conversation, StatusLine } from './shell.solid.tsx'
@@ -114,7 +115,8 @@ function useDocumentTitle() {
   )
 }
 
-const embedded = window.top !== window
+const query = new URLSearchParams(location.search)
+const embedded = (window.top !== window && !query.has('shell')) || query.has('showme')
 
 let lastReportedMissingSurface: string | undefined
 
@@ -162,6 +164,7 @@ export function App() {
     },
   )
   createEffect(ready, (on) => (on ? installShortcuts() : undefined))
+  createEffect(ready, (on) => (on ? installModifierHint() : undefined))
 
   const line = createMemo(
     () => {

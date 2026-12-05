@@ -3,7 +3,7 @@ import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { Tx } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, writeFileSync } from 'node:fs'
-import { lstat, mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { isMissing, inProcess } from '../../lib/errors.shared.ts'
@@ -129,31 +129,6 @@ function targetGroup(stdout: Readable, log: string, signal?: AbortSignal) {
         `The background command did not report its process group within 30 s; its output is in ${log}`,
       ),
   ).finally(() => stdout.off('data', data))
-}
-
-export async function logTail(path: string, lines = 20, chars = 4000) {
-  let file
-  try {
-    file = await open(path)
-  } catch (error) {
-    if (isMissing(error)) return ''
-    throw error
-  }
-  try {
-    const { size } = await file.stat()
-    const start = Math.max(0, size - chars * 4)
-    const { buffer, bytesRead } = await file.read(
-      Buffer.alloc(size - start),
-      0,
-      size - start,
-      start,
-    )
-    const kept = buffer.subarray(0, bytesRead).toString('utf8').trimEnd().split('\n')
-    if (start > 0 && kept.length > 1) kept.shift()
-    return kept.slice(-lines).join('\n').slice(-chars)
-  } finally {
-    await file.close()
-  }
 }
 
 export async function recordStarted(tx: Tx, { conversation, name }: Started) {

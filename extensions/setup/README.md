@@ -22,6 +22,10 @@ button (a ⌘K command, or the Secrets panel at the missing secret).
 A definition pinned to a provider without a login still loads (Pi resolves its model among every known model) and
 fails at its first model call, so its row says that.
 
+A provider whose calls keep failing or stalling with no login error (`cause: 'transient'`) gets no Log in again
+fix: its row says to switch models or wait, and names a stalled model (`stalled <model>`). A provider whose
+credential expired (`token_expired`, with `renew` from `health`) gets none either: its row says where to generate a new one.
+
 ## Summary model fallback
 
 `conversations`' `summaryModelStatus()` says what the summary features run on. When the **default** summary model has
