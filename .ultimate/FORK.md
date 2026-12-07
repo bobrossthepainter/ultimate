@@ -121,7 +121,7 @@ so branches adding divergences in parallel do not edit the same lines.
   lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`;
   2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
   `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
-  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist)
+  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -183,7 +183,7 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/workspaces/test/e2e/workspaces.test.ts`, `test/e2e/supervisor-helpers.ts`,
   `extensions/instance/test/instance-previews.test.ts`
-- Why: Git shim resolves git from `PATH`; the supervisor fixture reads the local URL
+- Why: Git shim resolves git from `PATH`; the supervisor fixture reads the local URL; `fixture()` takes `{ args, prepare }`, so upstream's stalled-teardown supervisor tests pass `prepare` (2026-12-07 merge)
 - Upstream: local-only
 
 ### Mermaid extension
