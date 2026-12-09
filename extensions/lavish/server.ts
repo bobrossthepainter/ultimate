@@ -398,6 +398,7 @@ const view = ({
   group: _group,
   published: _published,
   polling: _polling,
+  delivering: _delivering,
   acquiring: _acquiring,
   ended: _ended,
   freed: _freed,
