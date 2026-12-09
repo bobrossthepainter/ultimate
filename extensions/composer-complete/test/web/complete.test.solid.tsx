@@ -247,3 +247,42 @@ it('another extension adds its own trigger and its own / items through Completio
   await type(editor, '/wri')
   expect(options()).toEqual([expect.stringContaining('/skill:write-extension')])
 })
+
+it('Enter sends a /word no item matches while another extension’s / items are still loading', async () => {
+  await registry.setLoaders({
+    '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
+    '/extensions/commands/web.solid.tsx': async () => ({
+      default: {
+        provides: [
+          provide(CompletionTriggers, () => () => [
+            {
+              char: '/',
+              items: (query: string) =>
+                'deploy'.startsWith(query) ? [{ value: '/deploy', label: 'deploy' }] : [],
+            },
+          ]),
+        ],
+      },
+    }),
+  })
+  const editor = await mount(45)
+  await type(editor, '/no-such-item')
+  await press(editor, 'Enter')
+  expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([
+    { path: '/api/conversations/45/submit', body: { text: '/no-such-item', images: [] } },
+  ])
+})
+
+it('# matches conversation titles with combining marks', async () => {
+  harness.sources[0].send('conversations', [
+    { id: parseConversationId(46), title: 'दिल्ली trip', busy: false },
+    { id: parseConversationId(47), title: 'cafe\u0301 menu', busy: false },
+  ])
+  const editor = await mount(48)
+  await type(editor, '#दिल्ली')
+  await vi.waitFor(() => expect(options()).toEqual([expect.stringContaining('#46')]))
+  fillComposer(48, '')
+  flush()
+  await type(editor, '#cafe\u0301')
+  await vi.waitFor(() => expect(options()).toEqual([expect.stringContaining('#47')]))
+})

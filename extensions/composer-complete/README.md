@@ -36,5 +36,6 @@ export default defineWebExtension({
 
 Triggers with the same `char` share one list: a list of items is filtered by `label` and `keywords`, and a function of
 the typed text returns its items already filtered and ordered. Choosing an item replaces the trigger and what was typed
-after it with its `value` and a space. An extension that needs composer-complete's point declares it in its `api.ts`
-with `export const wants = ['composer-complete']`.
+after it with its `value` and a space. An extension that offers completion as an optional extra declares
+`export const wants = ['composer-complete']` in its `api.ts`; one that cannot work without it declares
+`export const requires = ['composer-complete']`.

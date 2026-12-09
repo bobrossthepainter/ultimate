@@ -1,3 +1,4 @@
+import { matchRanges } from '@ui-sdk/core/text-match'
 import type { Accessor } from 'solid-js'
 import { createMemo } from 'solid-js'
 import { ROOT, useConversations, useDocOf, useSystem } from '@/sdk/solid'
@@ -85,9 +86,8 @@ export function mergeTriggers(provided: readonly (readonly CompletionTrigger[])[
   })
 }
 
-const folded = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
-export function itemMatches(item: CompletionItem, query: string) {
-  const needle = folded(query.trim())
-  return [item.label, ...(item.keywords ?? [])].some((text) => folded(text).includes(needle))
-}
+export const itemMatches = (item: CompletionItem, query: string) =>
+  !query.trim() ||
+  [item.label, ...(item.keywords ?? [])].some(
+    (text) => matchRanges(text, query, 'contains').length > 0,
+  )

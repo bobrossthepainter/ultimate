@@ -15,7 +15,7 @@ import type { CompletionItem } from './points.web.ts'
 import { mergeTriggers } from './suggestions.web.ts'
 
 const insert = (item: { value: string }) => `${item.value} `
-const pattern = /[\p{L}\p{N}_\-.:]/u
+const slashPattern = /[\p{L}\p{N}_\-.:]/u
 
 export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const provided = useAllProvided(CompletionTriggers, () => null)
@@ -30,10 +30,13 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
     const match = menu.getMatch()
     const load = match && loaderOf(match.trigger)
     if (!match || !load || loaded === match.query) return
-    event.preventDefault()
     const best = load(match.query)[0]
-    if (best) menu.insert(insert(best))
-    else menu.close()
+    if (!best) {
+      menu.close()
+      return
+    }
+    event.preventDefault()
+    menu.insert(insert(best))
   }
   const onEditorKey = (event: KeyboardEvent) => {
     if (event.target !== props.editor || event.isComposing || event.keyCode === 229) return
@@ -59,7 +62,7 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       return {
         char: trigger.char,
         boundary: trigger.at ?? 'word',
-        pattern,
+        ...(trigger.char === '/' ? { pattern: slashPattern } : {}),
         items:
           typeof items === 'function'
             ? (query: string) => {
