@@ -10,6 +10,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import { readdir, realpath, rm, mkdir, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
 import { isAbsolute, join, resolve } from 'node:path'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import { defineEntry, defineExtension, defineTool } from '@earendil-works/pi-durable'
@@ -31,6 +32,13 @@ const CLI = require.resolve('lavish-axi/dist/cli.mjs')
 const PORTS = [19436, 19437, 19438, 19439]
 const PUBLISH = 9484
 const KEEP = 20
+
+const free = (port: number) =>
+  new Promise<boolean>((settle) => {
+    const probe = createServer()
+    probe.once('error', () => settle(false))
+    probe.listen(port, '127.0.0.1', () => probe.close(() => settle(true)))
+  })
 
 export const NotesEntry = defineEntry<Notes>('lavish.notes')
 
@@ -339,9 +347,16 @@ async function start(
   const taken = new Set(
     [...sessions.values()].filter((item) => !item.freed).map((item) => item.port),
   )
-  const port = PORTS.find((candidate) => !taken.has(candidate))
+  let port: number | undefined
+  for (const candidate of PORTS)
+    if (!taken.has(candidate) && (await free(candidate))) {
+      port = candidate
+      break
+    }
   if (port === undefined)
-    throw new Error(`${PORTS.length} Lavish sessions run already; stop one first.`)
+    throw new Error(
+      `Ports ${PORTS.join(', ')} are taken by running Lavish sessions (this Ultimate's or another one's); stop one first.`,
+    )
   const title =
     typeof input.title === 'string' && input.title.trim()
       ? input.title.trim().slice(0, 120)
