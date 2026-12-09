@@ -49,6 +49,7 @@ type Running = Session & {
   group?: Group
   published?: number
   polling?: AbortController
+  delivering?: Promise<void>
   acquiring?: Promise<void>
   ended?: Promise<void>
   freed?: boolean
@@ -113,6 +114,7 @@ export function environment(stateDir: string, publicUrl?: string): NodeJS.Proces
 async function serve(host: ExtensionHost, session: Running, stateDir: string) {
   const files = paths(host.userHome)
   await mkdir(stateDir, { recursive: true, mode: 0o700 })
+  if (session.ended) throw new Error('The Lavish session was stopped while it started')
   const group = spawnGroup(process.execPath, [CLI, 'server', '--port', String(session.port)], {
     cwd: stateDir,
     env: environment(stateDir, session.published === undefined ? undefined : session.url),
@@ -219,10 +221,11 @@ async function watch(host: ExtensionHost, session: Running) {
       notes.push({
         text: `Lavish could not show the artifact: ${JSON.stringify(failure).slice(0, 500)}`,
       })
-    if (ended) session.state = 'ended'
+    if (ended && !session.ended) session.state = 'ended'
     if (notes.length || ended) {
       session.batches += notes.length ? 1 : 0
-      await deliver(host, session, { notes, ended })
+      session.delivering = deliver(host, session, { notes, ended })
+      await session.delivering
     }
     if (ended) {
       await finish(host, session, 'ended')
@@ -273,6 +276,8 @@ function finish(host: ExtensionHost, session: Running, end: Session['state'], ou
     if (end === 'failed' && output && !session.error)
       session.error = output.trim().split('\n').slice(-5).join('\n')
     if (end !== 'ended') session.polling?.abort()
+    await session.delivering?.catch((error: unknown) => host.notice(`Lavish: ${String(error)}`))
+    await session.acquiring
     const group = session.group
     if (group?.child.pid !== undefined)
       await stopGroup(group.child.pid, {
@@ -280,7 +285,6 @@ function finish(host: ExtensionHost, session: Running, end: Session['state'], ou
         grace: 3000,
         pidFile: join(paths(host.userHome).sessions, `${session.id}.pid`),
       })
-    await session.acquiring
     if (session.published !== undefined)
       try {
         await host.want(CaddyApi)?.unpublish(session.published)
