@@ -39,6 +39,7 @@ export const defaultOff: readonly string[] = [
   'parallel',
   'brave',
   'plannotator',
+  'lavish',
   'architect',
   'tailscale',
   'ssh-exec',

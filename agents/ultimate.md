@@ -20,6 +20,7 @@ tools:
     web_search,
     web_fetch,
     review_with_plannotator,
+    review_with_lavish,
     video_ask,
     mcp,
     setup,

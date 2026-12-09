@@ -138,12 +138,11 @@ it('ships a resident Ultimate definition with valid tools; standing addresses cr
   expect(definition.resident).toBe(true)
   const ultimate = await f.subagents.standing('ultimate', context)
   const agent = await (await f.server.harness.conversation(ultimate, context))!.agent(context)
-  // mcp exists only while mcpServers names a server; the fixture configures none. review_with_plannotator only while the
-  // off-by-default plannotator extension is enabled (fork-only, .ultimate/FORK.md).
+  // mcp exists only while mcpServers names a server; the fixture configures none. review_with_plannotator and
+  // review_with_lavish only while their off-by-default extensions are enabled (fork-only, .ultimate/FORK.md).
+  const offByDefault = ['mcp', 'review_with_plannotator', 'review_with_lavish']
   expect(agent.tools.map((tool) => tool.name).toSorted()).toEqual(
-    definition
-      .tools!.filter((name) => name !== 'mcp' && name !== 'review_with_plannotator')
-      .toSorted(),
+    definition.tools!.filter((name) => !offByDefault.includes(name)).toSorted(),
   )
   // debug is deferred: @ultimate names it, the root agent does not get it.
   expect(definition.tools).toContain('debug')
