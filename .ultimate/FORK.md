@@ -404,9 +404,11 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Composer autocomplete
 
-- Touches: `extensions/composer-complete/`, `web/src/components/ui/trigger-menu.solid.tsx` (kit wrapper of ui-sdk's
-  `TriggerMenu`), the `ComposerCompletion` web point in `web/src/sdk/types.ts` (exported from `hooks.ts` and
-  `solid.ts`) rendered by `web/src/app/composer.solid.tsx`, and a `defaultPrevented` guard in
-  `web/src/app/prompt-box.solid.tsx` and `extensions/side-chat/frame.solid.tsx`
-- Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer
-- Upstream: candidate (draft on the fork as `review/composer-complete`)
+- Touches: `extensions/composer-complete/` (with its own `CompletionTriggers` web point for other extensions' triggers),
+  `web/src/components/ui/trigger-menu.solid.tsx` (kit wrapper of ui-sdk's `TriggerMenu`), the `ComposerCompletion` web
+  point in `web/src/sdk/types.ts` (exported from `hooks.ts` and `solid.ts`) rendered by `web/src/app/composer.solid.tsx`,
+  and a `defaultPrevented` guard in `web/src/app/prompt-box.solid.tsx` and `extensions/side-chat/frame.solid.tsx`
+- Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer;
+  other extensions add triggers or items through `CompletionTriggers`
+- Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
+  the upstream PR awaits the user's go)
