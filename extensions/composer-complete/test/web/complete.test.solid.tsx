@@ -83,17 +83,18 @@ beforeEach(async ({ onTestFinished }) => {
   harness.ran.length = 0
   await registry.setLoaders({
     '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
+    '/extensions/agent/web.solid.tsx': () => import('../../../agent/web.solid.tsx'),
     '/extensions/demo/web.solid.tsx': async () => ({
       default: {
         commands: [
           {
             id: 'demo.compact',
-            title: 'Compact the context',
-            run: () => harness.ran.push('compact'),
+            title: 'Tidy the notes',
+            run: () => harness.ran.push('tidy'),
           },
           {
             id: 'demo.stop',
-            title: 'Stop the run here',
+            title: 'Halt the demo here',
             when: (context: UltimateContext) => getConversation(context.conversationId).busy,
             run: (context: UltimateContext) => harness.ran.push(`stop ${context.conversationId}`),
           },
@@ -239,17 +240,17 @@ it('offers suggestions in a composer that writes a new conversation’s first pr
 
 it('/ lists the commands that apply next to skills and runs the chosen one without sending', async () => {
   const editor = await mount(36)
-  await type(editor, '/compact the')
-  expect(options()).toEqual([expect.stringContaining('Compact the context')])
+  await type(editor, '/tidy the')
+  expect(options()).toEqual([expect.stringContaining('Tidy the notes')])
   await press(editor, 'Enter')
-  expect(harness.ran).toEqual(['compact'])
+  expect(harness.ran).toEqual(['tidy'])
   expect(getDraft(36).get().text).toBe('')
   expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([])
 })
 
-it('/ reads a command’s when each time the list opens, while the box stays mounted', async () => {
+it('/ shows a command only while its when holds, also while the list stays open', async () => {
   const editor = await mount(37)
-  await type(editor, '/stop the')
+  await type(editor, '/halt the')
   expect(options()).toEqual([])
   await press(editor, 'Escape')
   fillComposer(37, '')
@@ -264,8 +265,8 @@ it('/ reads a command’s when each time the list opens, while the box stays mou
   })
   await settle()
   flush()
-  await type(editor, '/stop the')
-  expect(options()).toEqual([expect.stringContaining('Stop the run here')])
+  await type(editor, '/halt the')
+  expect(options()).toEqual([expect.stringContaining('Halt the demo here')])
   harness.server!.of(37)!.send('view', {
     conversation: { id: parseConversationId(37) },
     entries: [],
@@ -273,9 +274,9 @@ it('/ reads a command’s when each time the list opens, while the box stays mou
   })
   await settle()
   flush()
+  expect(options()).toEqual([])
   await press(editor, 'Enter')
   expect(harness.ran).toEqual([])
-  expect(getDraft(37).get().text).toBe('/stop the')
 })
 
 it('/ runs a command for the conversation the box writes for, not the shown one', async () => {
@@ -298,8 +299,8 @@ it('/ runs a command for the conversation the box writes for, not the shown one'
   await settle()
   flush()
   const editor = container.querySelector<HTMLTextAreaElement>('#composer-input-39')!
-  await type(editor, '/stop the')
-  expect(options()).toEqual([expect.stringContaining('Stop the run here')])
+  await type(editor, '/halt the')
+  expect(options()).toEqual([expect.stringContaining('Halt the demo here')])
   await press(editor, 'Enter')
   await settle()
   expect(harness.ran).toEqual(['stop 39'])
@@ -312,4 +313,29 @@ it('a typed /skill: with a space sends with Enter instead of reopening the skill
   expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([
     { path: '/api/conversations/40/submit', body: { text: '/skill:verify-ui', images: [] } },
   ])
+})
+
+it('/ compacts the side chat’s conversation, not the shown one', async () => {
+  await mount(41)
+  const fork = parseConversationId(42)
+  const container = renderSolid(() => (
+    <ScopedConversation id={fork}>
+      <Composer dock />
+    </ScopedConversation>
+  ))
+  await settle()
+  harness.server!.of(42)!.send('view', {
+    conversation: { id: fork },
+    entries: [],
+    docs: { 'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } } },
+  })
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input-42')!
+  await type(editor, '/compact the context')
+  await press(editor, 'Enter')
+  await vi.waitFor(() =>
+    expect(harness.posts.map(({ path }) => path)).toContain('/api/conversations/42/compact'),
+  )
+  expect(harness.posts.some(({ path }) => path === '/api/conversations/41/compact')).toBe(false)
 })

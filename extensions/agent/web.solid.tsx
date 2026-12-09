@@ -21,7 +21,7 @@ const commands: CommandContribution[] = [
     run: (context) =>
       context.conversationId !== undefined && getRoots()?.includes(context.conversationId)
         ? api.action(CompactAction, { id: context.conversationId })
-        : api.compact(),
+        : api.compact(undefined, context.conversationId),
   },
   {
     id: 'agent.composer',
