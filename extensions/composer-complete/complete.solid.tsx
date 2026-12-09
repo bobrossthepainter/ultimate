@@ -9,28 +9,29 @@ import {
   TriggerMenuStatus,
 } from '@/components/ui/trigger-menu.solid.tsx'
 import type { TriggerDefinition } from '@/components/ui/trigger-menu.solid.tsx'
-import { ROOT, useConversations, useDocOf, useSystem } from '@/sdk/solid'
-import { StandingDoc } from '../subagents/ui.solid.tsx'
-import { agentSuggestions, conversationSuggestions, skillSuggestions } from './suggestions.web.ts'
-import type { Suggestion } from './suggestions.web.ts'
+import { useAllProvided } from '@/sdk/solid'
+import { CompletionTriggers } from './points.web.ts'
+import type { CompletionItem } from './points.web.ts'
+import { mergeTriggers } from './suggestions.web.ts'
 
 const insert = (item: { value: string }) => `${item.value} `
+const pattern = /[\p{L}\p{N}_\-.:]/u
 
 export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
-  const system = useSystem()
-  const conversations = useConversations()
-  const standing = useDocOf(() => ROOT, StandingDoc)
+  const provided = useAllProvided(CompletionTriggers, () => null)
+  const merged = createMemo(() => mergeTriggers(provided()))
   const menu = createTriggerMenuController()
   let loaded: string | undefined
-  const loadConversations = (query: string) => {
-    loaded = query
-    return conversationSuggestions(conversations(), query)
+  const loaderOf = (char: string) => {
+    const items = merged().find((trigger) => trigger.char === char)?.items
+    return typeof items === 'function' ? items : undefined
   }
   const acceptCurrent = (event: KeyboardEvent) => {
     const match = menu.getMatch()
-    if (match?.trigger !== '#' || loaded === match.query) return
+    const load = match && loaderOf(match.trigger)
+    if (!match || !load || loaded === match.query) return
     event.preventDefault()
-    const best = conversationSuggestions(conversations(), match.query)[0]
+    const best = load(match.query)[0]
     if (best) menu.insert(insert(best))
     else menu.close()
   }
@@ -52,17 +53,24 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       window.removeEventListener('compositionstart', closeForComposition, true)
     }
   })
-  const triggers = createMemo((): TriggerDefinition[] => [
-    {
-      char: '/',
-      boundary: 'start',
-      pattern: /[\p{L}\p{N}_\-.:]/u,
-      items: skillSuggestions(system()?.skills ?? []),
-      insert,
-    },
-    { char: '@', items: agentSuggestions(standing() ?? {}), insert },
-    { char: '#', items: loadConversations, insert },
-  ])
+  const triggers = createMemo((): TriggerDefinition[] =>
+    merged().map((trigger) => {
+      const items = trigger.items
+      return {
+        char: trigger.char,
+        boundary: trigger.at ?? 'word',
+        pattern,
+        items:
+          typeof items === 'function'
+            ? (query: string) => {
+                loaded = query
+                return items(query).map(toItem)
+              }
+            : items.map(toItem),
+        insert,
+      }
+    }),
+  )
   return (
     <TriggerMenu
       controller={menu}
@@ -82,16 +90,16 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
         <TriggerMenuStatus class="sr-only" />
         <TriggerMenuList>
           {(state) => (
-            <For each={state.items as Suggestion[]}>
+            <For each={state.items as CompletionItem[]}>
               {(item) => (
                 <TriggerMenuItem
                   class="flex-col items-stretch gap-0.5 py-1.5 pointer-coarse:min-h-11"
-                  keywords={item.keywords}
+                  keywords={item.keywords ? [...item.keywords] : undefined}
                   label={item.label}
                   value={item.value}
                 >
                   <span class="flex min-w-0 items-center gap-2">
-                    <span class="truncate text-foreground">{item.name}</span>
+                    <span class="truncate text-foreground">{item.title ?? item.value}</span>
                     <span class="ml-auto shrink-0 text-[11px] text-muted-foreground/60">
                       {item.hint}
                     </span>
@@ -108,3 +116,8 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
     </TriggerMenu>
   )
 }
+
+const toItem = (item: CompletionItem) => ({
+  ...item,
+  keywords: item.keywords ? [...item.keywords] : undefined,
+})
