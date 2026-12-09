@@ -33,6 +33,7 @@ import type { Cancel } from '../../../lib/timers.shared.ts'
 import {
   actions,
   allCommands,
+  applies,
   regionKeys,
   regionOpenOn,
   shellKeys,
@@ -529,6 +530,9 @@ export const useCommands = once((): Accessor<CommandItem[]> => {
   shortcutMap.subscribe(() => setMap(shortcutMap.get()))
   return createMemo(() => allCommands(useExtensions()(), shortcuts()))
 })
+
+/** Whether `command` is available now, as the palette decides: its `when` for the shown conversation and surface. */
+export const commandAvailable = (command: CommandItem) => applies(command)
 
 /** Applies the user's shortcuts to every command, replacing the last map: `{ id: keys }`, `null` turns one off. */
 export const setShortcuts = (shortcuts: ShortcutMap) => shortcutMap.set(shortcuts)
