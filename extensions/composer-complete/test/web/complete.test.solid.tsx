@@ -11,7 +11,6 @@ const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   posts: [] as { path: string; body: unknown }[],
-  ran: [] as string[],
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const { createStore } = await import('../../../../web/src/sdk/store.ts')
@@ -50,16 +49,11 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   }
 })
 
-import { fillComposer, getDraft } from '../../../../web/src/app/drafts.ts'
+import { getDraft } from '../../../../web/src/app/drafts.ts'
 import { Composer } from '../../../../web/src/app/composer.solid.tsx'
 import { api, registry, store } from '../../../../web/src/sdk/client.ts'
 import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
-import {
-  ComposerRedirect,
-  getConversation,
-  ScopedConversation,
-} from '../../../../web/src/sdk/solid.ts'
-import type { UltimateContext } from '../../../../web/src/sdk/solid.ts'
+import { ComposerRedirect } from '../../../../web/src/sdk/solid.ts'
 
 beforeEach(async ({ onTestFinished }) => {
   harness.sources.length = 0
@@ -80,32 +74,8 @@ beforeEach(async ({ onTestFinished }) => {
       { name: 'write-extension', description: 'Build an extension', scope: 'clone', overrides: [] },
     ],
   } as unknown as SystemInfo)
-  harness.ran.length = 0
   await registry.setLoaders({
     '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
-    '/extensions/agent/web.solid.tsx': () => import('../../../agent/web.solid.tsx'),
-    '/extensions/demo/web.solid.tsx': async () => ({
-      default: {
-        commands: [
-          {
-            id: 'demo.compact',
-            title: 'Tidy the notes',
-            run: () => harness.ran.push('tidy'),
-          },
-          {
-            id: 'demo.tidy-all',
-            title: 'Tidy the notes everywhere',
-            run: () => harness.ran.push('tidy all'),
-          },
-          {
-            id: 'demo.stop',
-            title: 'Halt the demo here',
-            when: (context: UltimateContext) => getConversation(context.conversationId).busy,
-            run: (context: UltimateContext) => harness.ran.push(`stop ${context.conversationId}`),
-          },
-        ],
-      },
-    }),
   })
 })
 afterEach(async () => {
@@ -142,11 +112,6 @@ async function press(editor: HTMLTextAreaElement, key: string) {
   await person.keys(key)
   flush()
 }
-
-const disabledOptions = () =>
-  [...document.querySelectorAll<HTMLElement>('[data-ui="composer-complete"] [role="option"]')]
-    .filter((option) => !option.hidden && option.hasAttribute('data-disabled'))
-    .map((option) => option.textContent)
 
 const options = () =>
   [...document.querySelectorAll<HTMLElement>('[data-ui="composer-complete"] [role="option"]')]
@@ -246,132 +211,4 @@ it('offers suggestions in a composer that writes a new conversation’s first pr
   await type(editor, '/ver')
   await press(editor, 'Enter')
   expect(getDraft('side-first').get().text).toBe('/skill:verify-ui ')
-})
-
-it('/ lists the commands that apply next to skills and runs the chosen one without sending', async () => {
-  const editor = await mount(36)
-  await type(editor, '/tidy the notes ')
-  expect(options()).toEqual([
-    expect.stringContaining('Tidy the notes'),
-    expect.stringContaining('Tidy the notes everywhere'),
-  ])
-  await press(editor, 'ArrowDown')
-  await press(editor, 'ArrowUp')
-  await press(editor, 'Enter')
-  expect(harness.ran).toEqual(['tidy'])
-  expect(getDraft(36).get().text).toBe('')
-  expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([])
-})
-
-it('/ shows a command only while its when holds, also while the list stays open', async () => {
-  const editor = await mount(37)
-  await type(editor, '/')
-  expect(options().some((option) => option?.includes('Halt the demo here'))).toBe(false)
-  fillComposer(37, '')
-  flush()
-  await type(editor, '/halt the')
-  expect(options()).toEqual([])
-  await press(editor, 'Escape')
-  fillComposer(37, '')
-  flush()
-  harness.server!.of(37)!.send('view', {
-    conversation: { id: parseConversationId(37) },
-    entries: [],
-    docs: {
-      'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } },
-      'pi.live': { run: { taskId: 2, inputs: [], turns: 0 } },
-    },
-  })
-  await settle()
-  flush()
-  await type(editor, '/halt the')
-  expect(options()).toEqual([expect.stringContaining('Halt the demo here')])
-  harness.server!.of(37)!.send('view', {
-    conversation: { id: parseConversationId(37) },
-    entries: [],
-    docs: { 'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } } },
-  })
-  await settle()
-  flush()
-  expect(disabledOptions()).toEqual([expect.stringContaining('Halt the demo here')])
-  await press(editor, 'Enter')
-  expect(harness.ran).toEqual([])
-})
-
-it('/ runs a command for the conversation the box writes for, not the shown one', async () => {
-  await mount(38)
-  const fork = parseConversationId(39)
-  const container = renderSolid(() => (
-    <ScopedConversation id={fork}>
-      <Composer dock />
-    </ScopedConversation>
-  ))
-  await settle()
-  harness.server!.of(39)!.send('view', {
-    conversation: { id: fork },
-    entries: [],
-    docs: {
-      'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } },
-      'pi.live': { run: { taskId: 3, inputs: [], turns: 0 } },
-    },
-  })
-  await settle()
-  flush()
-  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input-39')!
-  await type(editor, '/halt the')
-  expect(options()).toEqual([expect.stringContaining('Halt the demo here')])
-  await press(editor, 'Enter')
-  await settle()
-  expect(harness.ran).toEqual(['stop 39'])
-})
-
-it('a typed /skill: with a space sends with Enter instead of reopening the skill', async () => {
-  const editor = await mount(40)
-  await type(editor, '/skill:verify-ui ')
-  await press(editor, 'Enter')
-  expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([
-    { path: '/api/conversations/40/submit', body: { text: '/skill:verify-ui', images: [] } },
-  ])
-})
-
-it('/ compacts the side chat’s conversation, not the shown one', async () => {
-  await mount(41)
-  const fork = parseConversationId(42)
-  const container = renderSolid(() => (
-    <ScopedConversation id={fork}>
-      <Composer dock />
-    </ScopedConversation>
-  ))
-  await settle()
-  harness.server!.of(42)!.send('view', {
-    conversation: { id: fork },
-    entries: [],
-    docs: { 'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } } },
-  })
-  await settle()
-  flush()
-  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input-42')!
-  await type(editor, '/compact the context')
-  await press(editor, 'Enter')
-  await vi.waitFor(() =>
-    expect(harness.posts.map(({ path }) => path)).toContain('/api/conversations/42/compact'),
-  )
-  expect(harness.posts.some(({ path }) => path === '/api/conversations/41/compact')).toBe(false)
-})
-
-it('/ keeps the highlighted command when unrelated state changes while the list is open', async () => {
-  const editor = await mount(43)
-  await type(editor, '/tidy the')
-  await press(editor, 'ArrowDown')
-  harness.server!.of(43)!.send('view', {
-    conversation: { id: parseConversationId(43) },
-    entries: [],
-    docs: {
-      'pi.agent': { model: { provider: 'faux', modelId: 'faux-1', thinkingLevel: 'high' } },
-    },
-  })
-  await settle()
-  flush()
-  await press(editor, 'Enter')
-  expect(harness.ran).toEqual(['tidy all'])
 })

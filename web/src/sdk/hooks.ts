@@ -33,16 +33,12 @@ import type { Cancel } from '../../../lib/timers.shared.ts'
 import {
   actions,
   allCommands,
-  applies,
-  currentContext,
   regionKeys,
-  runCommand as runCommandIn,
   regionOpenOn,
   shellKeys,
   shortcutMap,
 } from './actions.ts'
 import type { Region } from './actions.ts'
-import { scopeOf } from './scope.ts'
 import type { CommandItem, ExtensionRecord } from './registry.ts'
 import { HOME, panelItems, shownPanels } from './registry.ts'
 import { ROOT } from './api.ts'
@@ -533,19 +529,6 @@ export const useCommands = once((): Accessor<CommandItem[]> => {
   shortcutMap.subscribe(() => setMap(shortcutMap.get()))
   return createMemo(() => allCommands(useExtensions()(), shortcuts()))
 })
-
-/**
- * The commands available now from `element`, as its keyboard shortcuts see them: each one's `when` for the conversation
- * scope around it (a side chat's fork, else the shown conversation) and the surface. `run(id)` runs one in that same
- * scope, once it still applies. Read it when the list is needed: it reads the store's state at that moment.
- */
-export function commandsAt(element: Element) {
-  const context = currentContext(scopeOf(element))
-  return {
-    commands: allCommands().filter((command) => applies(command, context)),
-    run: (id: string) => runCommandIn(id, context),
-  }
-}
 
 /** Applies the user's shortcuts to every command, replacing the last map: `{ id: keys }`, `null` turns one off. */
 export const setShortcuts = (shortcuts: ShortcutMap) => shortcutMap.set(shortcuts)

@@ -1,4 +1,4 @@
-import type { CommandItem, ConversationSummary } from '@/sdk/solid'
+import type { ConversationSummary } from '@/sdk/solid'
 
 export type Suggestion = {
   value: string
@@ -19,31 +19,6 @@ export function skillSuggestions(
     name: `/skill:${skill.name}`,
     hint: skill.scope,
     description: skill.description,
-  }))
-}
-
-export const commandPrefix = 'command:'
-
-const folded = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
-export function slashMatch(available: ReadonlySet<string>) {
-  return (item: { value: string; label: string; keywords?: string[] }, query: string) => {
-    const command = item.value.startsWith(commandPrefix)
-    if (command && !available.has(item.value.slice(commandPrefix.length))) return false
-    if (!command && query.includes(' ')) return false
-    const needle = folded(query.trim())
-    return [item.label, ...(item.keywords ?? [])].some((text) => folded(text).includes(needle))
-  }
-}
-
-export function commandSuggestions(commands: readonly CommandItem[]): Suggestion[] {
-  return commands.map((command) => ({
-    value: `${commandPrefix}${command.id}`,
-    label: command.title,
-    keywords: [command.id],
-    name: command.title,
-    hint: command.group ?? command.extension,
-    description: '',
   }))
 }
 
