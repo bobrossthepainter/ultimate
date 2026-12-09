@@ -87,7 +87,10 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       boundary: 'start',
       pattern: /[\p{L}\p{N}_\-.:]/u,
       spaces: 3,
-      items: [...skillSuggestions(system()?.skills ?? []), ...commandSuggestions(commands())],
+      items: [
+        ...skillSuggestions(system()?.skills ?? []),
+        ...commandSuggestions(commands().filter((command) => available().has(command.id))),
+      ],
       filter: slashMatch(available()),
       insert,
     },
