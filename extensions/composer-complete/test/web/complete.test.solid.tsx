@@ -49,11 +49,12 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   }
 })
 
-import { getDraft } from '../../../../web/src/app/drafts.ts'
+import { fillComposer, getDraft } from '../../../../web/src/app/drafts.ts'
 import { Composer } from '../../../../web/src/app/composer.solid.tsx'
 import { api, registry, store } from '../../../../web/src/sdk/client.ts'
 import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
-import { ComposerRedirect } from '../../../../web/src/sdk/solid.ts'
+import { ComposerRedirect, provide } from '../../../../web/src/sdk/solid.ts'
+import { CompletionTriggers } from '../../ui.solid.tsx'
 
 beforeEach(async ({ onTestFinished }) => {
   harness.sources.length = 0
@@ -211,4 +212,38 @@ it('offers suggestions in a composer that writes a new conversation’s first pr
   await type(editor, '/ver')
   await press(editor, 'Enter')
   expect(getDraft('side-first').get().text).toBe('/skill:verify-ui ')
+})
+
+it('another extension adds its own trigger and its own / items through CompletionTriggers', async () => {
+  await registry.setLoaders({
+    '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
+    '/extensions/emoji/web.solid.tsx': async () => ({
+      default: {
+        provides: [
+          provide(CompletionTriggers, () => () => [
+            { char: ':', items: [{ value: '🎉', label: 'tada', title: ':tada:' }] },
+            {
+              char: '/',
+              items: [{ value: '/shrug', label: 'shrug', description: 'Insert a shrug' }],
+            },
+          ]),
+        ],
+      },
+    }),
+  })
+  const editor = await mount(44)
+  await type(editor, 'nice :ta')
+  expect(options()).toEqual([expect.stringContaining(':tada:')])
+  await press(editor, 'Enter')
+  expect(getDraft(44).get().text).toBe('nice 🎉 ')
+  fillComposer(44, '')
+  flush()
+  await type(editor, '/shr')
+  expect(options()).toEqual([expect.stringContaining('/shrug')])
+  await press(editor, 'Tab')
+  expect(getDraft(44).get().text).toBe('/shrug ')
+  fillComposer(44, '')
+  flush()
+  await type(editor, '/wri')
+  expect(options()).toEqual([expect.stringContaining('/skill:write-extension')])
 })

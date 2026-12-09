@@ -14,3 +14,27 @@ starting one closes it.
 
 It provides the core's `ComposerCompletion` point with the UI kit's `TriggerMenu` on the composer's text box, so it
 works in the main composer and in the side chat's (its first prompt too), and not in other prompt boxes (questions, review comments).
+
+## Adding your own triggers
+
+Other extensions add triggers, or items to an existing one, through the `CompletionTriggers` point from
+`extensions/composer-complete/ui.solid.tsx`. They share the one list, with its keys, Escape and IME handling:
+
+```tsx
+import { defineWebExtension, provide } from '@/sdk/solid'
+import { CompletionTriggers } from '../composer-complete/ui.solid.tsx'
+
+export default defineWebExtension({
+  provides: [
+    provide(CompletionTriggers, () => () => [
+      { char: ':', items: [{ value: '🎉', label: 'tada', title: ':tada:' }] },
+      { char: '/', at: 'start', items: (query) => myCommands(query) },
+    ]),
+  ],
+})
+```
+
+Triggers with the same `char` share one list: a list of items is filtered by `label` and `keywords`, and a function of
+the typed text returns its items already filtered and ordered. Choosing an item replaces the trigger and what was typed
+after it with its `value` and a space. An extension that needs composer-complete's point declares it in its `api.ts`
+with `export const wants = ['composer-complete']`.

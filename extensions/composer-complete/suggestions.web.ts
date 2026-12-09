@@ -1,34 +1,27 @@
+import type { Accessor } from 'solid-js'
+import { createMemo } from 'solid-js'
+import { ROOT, useConversations, useDocOf, useSystem } from '@/sdk/solid'
 import type { ConversationSummary } from '@/sdk/solid'
-
-export type Suggestion = {
-  value: string
-  label: string
-  keywords?: string[]
-  name: string
-  hint: string
-  description: string
-}
+import { StandingDoc } from '../subagents/ui.solid.tsx'
+import type { CompletionItem, CompletionTrigger } from './points.web.ts'
 
 export function skillSuggestions(
   skills: readonly { name: string; description: string; scope: string }[],
-): Suggestion[] {
+): CompletionItem[] {
   return skills.map((skill) => ({
     value: `/skill:${skill.name}`,
     label: skill.name,
     keywords: [`skill:${skill.name}`],
-    name: `/skill:${skill.name}`,
     hint: skill.scope,
     description: skill.description,
   }))
 }
 
-export function agentSuggestions(standing: Readonly<Record<string, number>>): Suggestion[] {
+export function agentSuggestions(standing: Readonly<Record<string, number>>): CompletionItem[] {
   return Object.entries(standing).map(([name, id]) => ({
     value: `@${name}`,
     label: name,
-    name: `@${name}`,
     hint: `#${id}`,
-    description: '',
   }))
 }
 
@@ -42,7 +35,7 @@ const idRank = (row: ConversationSummary, needle: string) =>
 export function conversationSuggestions(
   conversations: readonly ConversationSummary[],
   query: string,
-): Suggestion[] {
+): CompletionItem[] {
   const needle = query.toLowerCase()
   return conversations
     .filter((row) => idRank(row, needle) || (row.title ?? '').toLowerCase().includes(needle))
@@ -54,8 +47,47 @@ export function conversationSuggestions(
     .map((row) => ({
       value: `#${row.id}`,
       label: `${row.id}`,
-      name: row.title ?? row.label ?? 'conversation',
+      title: row.title ?? row.label ?? 'conversation',
       hint: `#${row.id}`,
-      description: '',
     }))
+}
+
+export function builtInTriggers(): Accessor<readonly CompletionTrigger[]> {
+  const system = useSystem()
+  const conversations = useConversations()
+  const standing = useDocOf(() => ROOT, StandingDoc)
+  return createMemo(() => [
+    { char: '/', at: 'start', items: skillSuggestions(system()?.skills ?? []) },
+    { char: '@', items: agentSuggestions(standing() ?? {}) },
+    { char: '#', items: (query: string) => conversationSuggestions(conversations(), query) },
+  ])
+}
+
+export function mergeTriggers(provided: readonly (readonly CompletionTrigger[])[]) {
+  const byChar = new Map<string, CompletionTrigger[]>()
+  for (const trigger of provided.flat())
+    byChar.set(trigger.char, [...(byChar.get(trigger.char) ?? []), trigger])
+  return [...byChar.values()].map((same): CompletionTrigger => {
+    if (same.length === 1) return same[0]
+    const lists = same.map((trigger) => trigger.items)
+    return {
+      char: same[0].char,
+      at: same[0].at,
+      items: lists.every((items) => typeof items !== 'function')
+        ? lists.flat()
+        : (query) =>
+            lists.flatMap((items) =>
+              typeof items === 'function'
+                ? items(query)
+                : items.filter((item) => itemMatches(item, query)),
+            ),
+    }
+  })
+}
+
+const folded = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+export function itemMatches(item: CompletionItem, query: string) {
+  const needle = folded(query.trim())
+  return [item.label, ...(item.keywords ?? [])].some((text) => folded(text).includes(needle))
 }
