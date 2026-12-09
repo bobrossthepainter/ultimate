@@ -265,6 +265,10 @@ it('/ lists the commands that apply next to skills and runs the chosen one witho
 
 it('/ shows a command only while its when holds, also while the list stays open', async () => {
   const editor = await mount(37)
+  await type(editor, '/')
+  expect(options().some((option) => option?.includes('Halt the demo here'))).toBe(false)
+  fillComposer(37, '')
+  flush()
   await type(editor, '/halt the')
   expect(options()).toEqual([])
   await press(editor, 'Escape')
