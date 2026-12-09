@@ -24,15 +24,16 @@ export function skillSuggestions(
 
 export const commandPrefix = 'command:'
 
-const contains = (text: string, needle: string) => text.toLowerCase().includes(needle)
+const folded = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
-export function slashMatch(
-  item: { value: string; label: string; keywords?: string[] },
-  query: string,
-) {
-  if (!item.value.startsWith(commandPrefix) && query.includes(' ')) return false
-  const needle = query.trim().toLowerCase()
-  return [item.label, ...(item.keywords ?? [])].some((text) => contains(text, needle))
+export function slashMatch(available: ReadonlySet<string>) {
+  return (item: { value: string; label: string; keywords?: string[] }, query: string) => {
+    const command = item.value.startsWith(commandPrefix)
+    if (command && !available.has(item.value.slice(commandPrefix.length))) return false
+    if (!command && query.includes(' ')) return false
+    const needle = folded(query.trim())
+    return [item.label, ...(item.keywords ?? [])].some((text) => folded(text).includes(needle))
+  }
 }
 
 export function commandSuggestions(commands: readonly CommandItem[]): Suggestion[] {

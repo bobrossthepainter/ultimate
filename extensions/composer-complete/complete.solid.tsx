@@ -1,4 +1,4 @@
-import { createMemo, For, onSettled } from 'solid-js'
+import { createEffect, createMemo, For, onSettled } from 'solid-js'
 import {
   createTriggerMenuController,
   textFieldAdapter,
@@ -38,7 +38,8 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const live = useStore((current) => current)
   const available = createMemo(() => {
     live()
-    return new Set(commandsAt(props.editor).commands.map((command) => command.id))
+    commands()
+    return commandsAt(props.editor).commands
   })
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
@@ -80,16 +81,18 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       boundary: 'start',
       pattern: /[\p{L}\p{N}_\-.:]/u,
       spaces: 3,
-      items: [
-        ...skillSuggestions(system()?.skills ?? []),
-        ...commandSuggestions(commands().filter((command) => available().has(command.id))),
-      ],
-      filter: slashMatch,
+      items: [...skillSuggestions(system()?.skills ?? []), ...commandSuggestions(available())],
+      filter: slashMatch(new Set(available().map((command) => command.id))),
       insert,
     },
     { char: '@', items: agentSuggestions(standing() ?? {}), insert },
     { char: '#', items: loadConversations, insert },
   ])
+  createEffect(available, () => {
+    if (menu.getMatch()?.trigger !== '/') return
+    menu.close()
+    menu.setOpen(true)
+  })
   return (
     <TriggerMenu
       controller={menu}
