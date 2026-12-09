@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, onSettled } from 'solid-js'
+import { createMemo, For, onSettled } from 'solid-js'
 import {
   createTriggerMenuController,
   textFieldAdapter,
@@ -36,11 +36,17 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const system = useSystem()
   const commands = useCommands()
   const live = useStore((current) => current)
-  const available = createMemo(() => {
-    live()
-    commands()
-    return commandsAt(props.editor).commands
-  })
+  const available = createMemo(
+    () => {
+      live()
+      commands()
+      return new Set(commandsAt(props.editor).commands.map((command) => command.id))
+    },
+    {
+      equals: (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+        a.size === b.size && [...a].every((id) => b.has(id)),
+    },
+  )
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
   const menu = createTriggerMenuController()
@@ -81,18 +87,13 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       boundary: 'start',
       pattern: /[\p{L}\p{N}_\-.:]/u,
       spaces: 3,
-      items: [...skillSuggestions(system()?.skills ?? []), ...commandSuggestions(available())],
-      filter: slashMatch(new Set(available().map((command) => command.id))),
+      items: [...skillSuggestions(system()?.skills ?? []), ...commandSuggestions(commands())],
+      filter: slashMatch(available()),
       insert,
     },
     { char: '@', items: agentSuggestions(standing() ?? {}), insert },
     { char: '#', items: loadConversations, insert },
   ])
-  createEffect(available, () => {
-    if (menu.getMatch()?.trigger !== '/') return
-    menu.close()
-    menu.setOpen(true)
-  })
   return (
     <TriggerMenu
       controller={menu}
@@ -125,6 +126,10 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
               {(item) => (
                 <TriggerMenuItem
                   class="flex-col items-stretch gap-0.5 py-1.5 pointer-coarse:min-h-11"
+                  disabled={
+                    item.value.startsWith(commandPrefix) &&
+                    !available().has(item.value.slice(commandPrefix.length))
+                  }
                   keywords={item.keywords}
                   label={item.label}
                   value={item.value}

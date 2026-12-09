@@ -93,6 +93,11 @@ beforeEach(async ({ onTestFinished }) => {
             run: () => harness.ran.push('tidy'),
           },
           {
+            id: 'demo.tidy-all',
+            title: 'Tidy the notes everywhere',
+            run: () => harness.ran.push('tidy all'),
+          },
+          {
             id: 'demo.stop',
             title: 'Halt the demo here',
             when: (context: UltimateContext) => getConversation(context.conversationId).busy,
@@ -137,6 +142,11 @@ async function press(editor: HTMLTextAreaElement, key: string) {
   await person.keys(key)
   flush()
 }
+
+const disabledOptions = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-ui="composer-complete"] [role="option"]')]
+    .filter((option) => !option.hidden && option.hasAttribute('data-disabled'))
+    .map((option) => option.textContent)
 
 const options = () =>
   [...document.querySelectorAll<HTMLElement>('[data-ui="composer-complete"] [role="option"]')]
@@ -240,8 +250,13 @@ it('offers suggestions in a composer that writes a new conversation’s first pr
 
 it('/ lists the commands that apply next to skills and runs the chosen one without sending', async () => {
   const editor = await mount(36)
-  await type(editor, '/tidy the')
-  expect(options()).toEqual([expect.stringContaining('Tidy the notes')])
+  await type(editor, '/tidy the notes ')
+  expect(options()).toEqual([
+    expect.stringContaining('Tidy the notes'),
+    expect.stringContaining('Tidy the notes everywhere'),
+  ])
+  await press(editor, 'ArrowDown')
+  await press(editor, 'ArrowUp')
   await press(editor, 'Enter')
   expect(harness.ran).toEqual(['tidy'])
   expect(getDraft(36).get().text).toBe('')
@@ -274,7 +289,7 @@ it('/ shows a command only while its when holds, also while the list stays open'
   })
   await settle()
   flush()
-  expect(options()).toEqual([])
+  expect(disabledOptions()).toEqual([expect.stringContaining('Halt the demo here')])
   await press(editor, 'Enter')
   expect(harness.ran).toEqual([])
 })
@@ -338,4 +353,21 @@ it('/ compacts the side chat’s conversation, not the shown one', async () => {
     expect(harness.posts.map(({ path }) => path)).toContain('/api/conversations/42/compact'),
   )
   expect(harness.posts.some(({ path }) => path === '/api/conversations/41/compact')).toBe(false)
+})
+
+it('/ keeps the highlighted command when unrelated state changes while the list is open', async () => {
+  const editor = await mount(43)
+  await type(editor, '/tidy the')
+  await press(editor, 'ArrowDown')
+  harness.server!.of(43)!.send('view', {
+    conversation: { id: parseConversationId(43) },
+    entries: [],
+    docs: {
+      'pi.agent': { model: { provider: 'faux', modelId: 'faux-1', thinkingLevel: 'high' } },
+    },
+  })
+  await settle()
+  flush()
+  await press(editor, 'Enter')
+  expect(harness.ran).toEqual(['tidy all'])
 })
