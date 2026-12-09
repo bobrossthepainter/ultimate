@@ -9,44 +9,15 @@ import {
   TriggerMenuStatus,
 } from '@/components/ui/trigger-menu.solid.tsx'
 import type { TriggerDefinition } from '@/components/ui/trigger-menu.solid.tsx'
-import {
-  commandsAt,
-  ROOT,
-  useCommands,
-  useConversations,
-  useDocOf,
-  useStore,
-  useSystem,
-  writingAs,
-} from '@/sdk/solid'
+import { ROOT, useConversations, useDocOf, useSystem } from '@/sdk/solid'
 import { StandingDoc } from '../subagents/ui.solid.tsx'
-import {
-  agentSuggestions,
-  commandPrefix,
-  commandSuggestions,
-  conversationSuggestions,
-  skillSuggestions,
-} from './suggestions.web.ts'
+import { agentSuggestions, conversationSuggestions, skillSuggestions } from './suggestions.web.ts'
 import type { Suggestion } from './suggestions.web.ts'
-import { slashMatch } from './suggestions.web.ts'
 
 const insert = (item: { value: string }) => `${item.value} `
 
 export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const system = useSystem()
-  const commands = useCommands()
-  const live = useStore((current) => current)
-  const available = createMemo(
-    () => {
-      live()
-      commands()
-      return new Set(commandsAt(props.editor).commands.map((command) => command.id))
-    },
-    {
-      equals: (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
-        a.size === b.size && [...a].every((id) => b.has(id)),
-    },
-  )
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
   const menu = createTriggerMenuController()
@@ -86,12 +57,7 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       char: '/',
       boundary: 'start',
       pattern: /[\p{L}\p{N}_\-.:]/u,
-      spaces: 3,
-      items: [
-        ...skillSuggestions(system()?.skills ?? []),
-        ...commandSuggestions(commands().filter((command) => available().has(command.id))),
-      ],
-      filter: slashMatch(available()),
+      items: skillSuggestions(system()?.skills ?? []),
       insert,
     },
     { char: '@', items: agentSuggestions(standing() ?? {}), insert },
@@ -105,15 +71,6 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       }}
       editor={textFieldAdapter(props.editor)}
       shortcut=""
-      onSelect={(value, details) => {
-        if (!value.startsWith(commandPrefix)) return
-        const id = value.slice(commandPrefix.length)
-        const here = commandsAt(props.editor)
-        details.preventDefault()
-        if (!here.commands.some((command) => command.id === id)) return
-        details.insert('')
-        writingAs(details.source, () => here.run(id))
-      }}
       triggers={triggers()}
     >
       <TriggerMenuContent
@@ -129,10 +86,6 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
               {(item) => (
                 <TriggerMenuItem
                   class="flex-col items-stretch gap-0.5 py-1.5 pointer-coarse:min-h-11"
-                  disabled={
-                    item.value.startsWith(commandPrefix) &&
-                    !available().has(item.value.slice(commandPrefix.length))
-                  }
                   keywords={item.keywords}
                   label={item.label}
                   value={item.value}
