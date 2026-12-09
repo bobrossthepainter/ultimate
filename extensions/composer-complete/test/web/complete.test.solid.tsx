@@ -11,6 +11,7 @@ const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   server: undefined as ReturnType<typeof fakeSubscriptions> | undefined,
   posts: [] as { path: string; body: unknown }[],
+  ran: [] as string[],
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
   const { createStore } = await import('../../../../web/src/sdk/store.ts')
@@ -74,8 +75,21 @@ beforeEach(async ({ onTestFinished }) => {
       { name: 'write-extension', description: 'Build an extension', scope: 'clone', overrides: [] },
     ],
   } as unknown as SystemInfo)
+  harness.ran.length = 0
   await registry.setLoaders({
     '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
+    '/extensions/demo/web.solid.tsx': async () => ({
+      default: {
+        commands: [
+          {
+            id: 'demo.compact',
+            title: 'Compact the context',
+            run: () => harness.ran.push('compact'),
+          },
+          { id: 'demo.hidden', title: 'Compact never', when: () => false, run: () => {} },
+        ],
+      },
+    }),
   })
 })
 afterEach(async () => {
@@ -211,4 +225,14 @@ it('offers suggestions in a composer that writes a new conversation’s first pr
   await type(editor, '/ver')
   await press(editor, 'Enter')
   expect(getDraft('side-first').get().text).toBe('/skill:verify-ui ')
+})
+
+it('/ lists the commands that apply next to skills and runs the chosen one without sending', async () => {
+  const editor = await mount(36)
+  await type(editor, '/compact the')
+  expect(options()).toEqual([expect.stringContaining('Compact the context')])
+  await press(editor, 'Enter')
+  expect(harness.ran).toEqual(['compact'])
+  expect(getDraft(36).get().text).toBe('')
+  expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([])
 })

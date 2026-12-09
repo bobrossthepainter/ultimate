@@ -9,15 +9,31 @@ import {
   TriggerMenuStatus,
 } from '@/components/ui/trigger-menu.solid.tsx'
 import type { TriggerDefinition } from '@/components/ui/trigger-menu.solid.tsx'
-import { ROOT, useConversations, useDocOf, useSystem } from '@/sdk/solid'
+import {
+  commandAvailable,
+  ROOT,
+  runCommand,
+  useCommands,
+  useConversations,
+  useDocOf,
+  useSystem,
+  writingAs,
+} from '@/sdk/solid'
 import { StandingDoc } from '../subagents/ui.solid.tsx'
-import { agentSuggestions, conversationSuggestions, skillSuggestions } from './suggestions.web.ts'
+import {
+  agentSuggestions,
+  commandPrefix,
+  commandSuggestions,
+  conversationSuggestions,
+  skillSuggestions,
+} from './suggestions.web.ts'
 import type { Suggestion } from './suggestions.web.ts'
 
 const insert = (item: { value: string }) => `${item.value} `
 
 export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const system = useSystem()
+  const commands = useCommands()
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
   const menu = createTriggerMenuController()
@@ -57,7 +73,11 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       char: '/',
       boundary: 'start',
       pattern: /[\p{L}\p{N}_\-.:]/u,
-      items: skillSuggestions(system()?.skills ?? []),
+      spaces: 3,
+      items: [
+        ...skillSuggestions(system()?.skills ?? []),
+        ...commandSuggestions(commands().filter(commandAvailable)),
+      ],
       insert,
     },
     { char: '@', items: agentSuggestions(standing() ?? {}), insert },
@@ -71,6 +91,11 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       }}
       editor={textFieldAdapter(props.editor)}
       shortcut=""
+      onSelect={(value, details) => {
+        if (!value.startsWith(commandPrefix)) return
+        details.insert('')
+        writingAs(details.source, () => runCommand(value.slice(commandPrefix.length)))
+      }}
       triggers={triggers()}
     >
       <TriggerMenuContent

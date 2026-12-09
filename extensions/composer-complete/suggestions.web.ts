@@ -1,4 +1,4 @@
-import type { ConversationSummary } from '@/sdk/solid'
+import type { CommandItem, ConversationSummary } from '@/sdk/solid'
 
 export type Suggestion = {
   value: string
@@ -19,6 +19,19 @@ export function skillSuggestions(
     name: `/skill:${skill.name}`,
     hint: skill.scope,
     description: skill.description,
+  }))
+}
+
+export const commandPrefix = 'command:'
+
+export function commandSuggestions(commands: readonly CommandItem[]): Suggestion[] {
+  return commands.map((command) => ({
+    value: `${commandPrefix}${command.id}`,
+    label: command.title,
+    keywords: [command.id],
+    name: command.title,
+    hint: command.group ?? command.extension,
+    description: '',
   }))
 }
 
