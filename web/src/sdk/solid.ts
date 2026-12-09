@@ -22,7 +22,7 @@ export {
 } from './hooks.ts'
 export {
   closePanel,
-  commandAvailable,
+  commandsAt,
   composerDraft,
   covered,
   dismissMissingConversation,

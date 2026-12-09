@@ -24,6 +24,17 @@ export function skillSuggestions(
 
 export const commandPrefix = 'command:'
 
+const contains = (text: string, needle: string) => text.toLowerCase().includes(needle)
+
+export function slashMatch(
+  item: { value: string; label: string; keywords?: string[] },
+  query: string,
+) {
+  if (!item.value.startsWith(commandPrefix) && query.includes(' ')) return false
+  const needle = query.trim().toLowerCase()
+  return [item.label, ...(item.keywords ?? [])].some((text) => contains(text, needle))
+}
+
 export function commandSuggestions(commands: readonly CommandItem[]): Suggestion[] {
   return commands.map((command) => ({
     value: `${commandPrefix}${command.id}`,
