@@ -393,3 +393,11 @@ so branches adding divergences in parallel do not edit the same lines.
   link; a code-block selection is quoted as a fenced block. Desktop pointer only; Enter replies, Escape closes
 - Upstream: candidate (squashed on `give-back/selection-reply`, refined on fork draft PR #4; upstream PR awaits the
   user's go)
+
+### Lavish extension
+
+- Touches: `extensions/lavish/`, `package.json` and `pnpm-lock.yaml` (`lavish-axi`, exact pin), `agents/ultimate.md`
+  (tool), `shared/extension-api.ts` (`defaultOff`), `vite.config.ts` (host-local)
+- Why: Off-by-default `review_with_lavish`: an agent opens an HTML plan in a pinned, private Lavish (no telemetry,
+  share or hooks), published through Caddy on the LAN domain; each batch of the user's notes returns as input
+- Upstream: local-only
