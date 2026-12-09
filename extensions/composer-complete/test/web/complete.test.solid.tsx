@@ -50,11 +50,16 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
   }
 })
 
-import { getDraft } from '../../../../web/src/app/drafts.ts'
+import { fillComposer, getDraft } from '../../../../web/src/app/drafts.ts'
 import { Composer } from '../../../../web/src/app/composer.solid.tsx'
 import { api, registry, store } from '../../../../web/src/sdk/client.ts'
 import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
-import { ComposerRedirect } from '../../../../web/src/sdk/solid.ts'
+import {
+  ComposerRedirect,
+  getConversation,
+  ScopedConversation,
+} from '../../../../web/src/sdk/solid.ts'
+import type { UltimateContext } from '../../../../web/src/sdk/solid.ts'
 
 beforeEach(async ({ onTestFinished }) => {
   harness.sources.length = 0
@@ -86,7 +91,12 @@ beforeEach(async ({ onTestFinished }) => {
             title: 'Compact the context',
             run: () => harness.ran.push('compact'),
           },
-          { id: 'demo.hidden', title: 'Compact never', when: () => false, run: () => {} },
+          {
+            id: 'demo.stop',
+            title: 'Stop the run here',
+            when: (context: UltimateContext) => getConversation(context.conversationId).busy,
+            run: (context: UltimateContext) => harness.ran.push(`stop ${context.conversationId}`),
+          },
         ],
       },
     }),
@@ -235,4 +245,71 @@ it('/ lists the commands that apply next to skills and runs the chosen one witho
   expect(harness.ran).toEqual(['compact'])
   expect(getDraft(36).get().text).toBe('')
   expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([])
+})
+
+it('/ reads a command’s when each time the list opens, while the box stays mounted', async () => {
+  const editor = await mount(37)
+  await type(editor, '/stop the')
+  expect(options()).toEqual([])
+  await press(editor, 'Escape')
+  fillComposer(37, '')
+  flush()
+  harness.server!.of(37)!.send('view', {
+    conversation: { id: parseConversationId(37) },
+    entries: [],
+    docs: {
+      'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } },
+      'pi.live': { run: { taskId: 2, inputs: [], turns: 0 } },
+    },
+  })
+  await settle()
+  flush()
+  await type(editor, '/stop the')
+  expect(options()).toEqual([expect.stringContaining('Stop the run here')])
+  harness.server!.of(37)!.send('view', {
+    conversation: { id: parseConversationId(37) },
+    entries: [],
+    docs: { 'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } } },
+  })
+  await settle()
+  flush()
+  await press(editor, 'Enter')
+  expect(harness.ran).toEqual([])
+  expect(getDraft(37).get().text).toBe('/stop the')
+})
+
+it('/ runs a command for the conversation the box writes for, not the shown one', async () => {
+  await mount(38)
+  const fork = parseConversationId(39)
+  const container = renderSolid(() => (
+    <ScopedConversation id={fork}>
+      <Composer dock />
+    </ScopedConversation>
+  ))
+  await settle()
+  harness.server!.of(39)!.send('view', {
+    conversation: { id: fork },
+    entries: [],
+    docs: {
+      'pi.agent': { model: { provider: 'faux', modelId: 'faux-1' } },
+      'pi.live': { run: { taskId: 3, inputs: [], turns: 0 } },
+    },
+  })
+  await settle()
+  flush()
+  const editor = container.querySelector<HTMLTextAreaElement>('#composer-input-39')!
+  await type(editor, '/stop the')
+  expect(options()).toEqual([expect.stringContaining('Stop the run here')])
+  await press(editor, 'Enter')
+  await settle()
+  expect(harness.ran).toEqual(['stop 39'])
+})
+
+it('a typed /skill: with a space sends with Enter instead of reopening the skill', async () => {
+  const editor = await mount(40)
+  await type(editor, '/skill:verify-ui ')
+  await press(editor, 'Enter')
+  expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([
+    { path: '/api/conversations/40/submit', body: { text: '/skill:verify-ui', images: [] } },
+  ])
 })

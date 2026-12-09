@@ -10,12 +10,12 @@ import {
 } from '@/components/ui/trigger-menu.solid.tsx'
 import type { TriggerDefinition } from '@/components/ui/trigger-menu.solid.tsx'
 import {
-  commandAvailable,
+  commandsAt,
   ROOT,
-  runCommand,
   useCommands,
   useConversations,
   useDocOf,
+  useStore,
   useSystem,
   writingAs,
 } from '@/sdk/solid'
@@ -28,12 +28,18 @@ import {
   skillSuggestions,
 } from './suggestions.web.ts'
 import type { Suggestion } from './suggestions.web.ts'
+import { slashMatch } from './suggestions.web.ts'
 
 const insert = (item: { value: string }) => `${item.value} `
 
 export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
   const system = useSystem()
   const commands = useCommands()
+  const live = useStore((current) => current)
+  const available = createMemo(() => {
+    live()
+    return new Set(commandsAt(props.editor).commands.map((command) => command.id))
+  })
   const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
   const menu = createTriggerMenuController()
@@ -76,8 +82,9 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       spaces: 3,
       items: [
         ...skillSuggestions(system()?.skills ?? []),
-        ...commandSuggestions(commands().filter(commandAvailable)),
+        ...commandSuggestions(commands().filter((command) => available().has(command.id))),
       ],
+      filter: slashMatch,
       insert,
     },
     { char: '@', items: agentSuggestions(standing() ?? {}), insert },
@@ -93,8 +100,12 @@ export function ComposerComplete(props: { editor: HTMLTextAreaElement }) {
       shortcut=""
       onSelect={(value, details) => {
         if (!value.startsWith(commandPrefix)) return
+        const id = value.slice(commandPrefix.length)
+        const here = commandsAt(props.editor)
+        details.preventDefault()
+        if (!here.commands.some((command) => command.id === id)) return
         details.insert('')
-        writingAs(details.source, () => runCommand(value.slice(commandPrefix.length)))
+        writingAs(details.source, () => here.run(id))
       }}
       triggers={triggers()}
     >
