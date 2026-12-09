@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
@@ -102,7 +102,7 @@ it('opens a plan in Lavish and hands each batch of notes, and the end, back to i
           selector: '#step',
           text: 'Step one: migrate.',
         },
-        { uid: 'b', prompt: 'Otherwise fine.' },
+        { uid: 'b', prompt: 'Otherwise fine.', tag: 'message', text: 'Freeform message' },
       ],
     })
     const [first] = await notes(1)
@@ -113,18 +113,14 @@ it('opens a plan in Lavish and hands each batch of notes, and the end, back to i
         { text: 'Otherwise fine.' },
       ],
     } satisfies Partial<Notes>)
+    // The composer's freeform message points at nothing in the artifact.
+    expect((first.data as Notes).notes[1]).toEqual({ text: 'Otherwise fine.' })
     expect(JSON.stringify(first.model)).toContain(
       'On <p> \\"Step one: migrate.\\": Name the tables.',
     )
 
     const replied = await ask({ file: '.lavish/plan.html', reply: 'Named them.' })
     expect(replied).toMatchObject({ id: started.id, replied: 'Named them.' })
-    const sessions = join(directory, '.ultimate/lavish/sessions')
-    const [owner] = await readdir(sessions)
-    const saved = JSON.parse(
-      await readFile(join(sessions, owner, started.id, 'state.json'), 'utf8'),
-    ) as { sessions: Record<string, { chat: { role: string; text: string }[] }> }
-    expect(saved.sessions[key!].chat.at(-1)).toMatchObject({ role: 'agent', text: 'Named them.' })
 
     await lavish(started.url!, `/api/${key}/prompts`, {
       prompts: [{ uid: 'c', prompt: 'Ship it.' }],

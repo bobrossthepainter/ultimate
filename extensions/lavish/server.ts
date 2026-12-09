@@ -175,6 +175,7 @@ async function call<T>(session: Running, path: string, body?: unknown, signal?: 
 
 export function notesOf(prompts: Prompt[] = []): Note[] {
   return prompts.map((prompt) => {
+    if (prompt.tag === 'message' && !prompt.selector) prompt = { ...prompt, tag: '', text: '' }
     const images = (prompt.attachments ?? []).flatMap((item) => (item.path ? [item.path] : []))
     return {
       text: (prompt.prompt ?? '').trim(),
