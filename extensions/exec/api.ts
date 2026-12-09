@@ -52,7 +52,7 @@ export type ExecProtocol = {
 }
 
 export type ExecService = {
-  /** The target owning `cwd`: the registered one with the longest root containing it, else `local`. */
+  /** The target owning `cwd`: the registered one with the longest root containing it, else `local`; throws under a root whose target was removed. */
   resolve: (cwd: string) => ExecTarget
   /** Run `file` in `cwd` to its end, like execFile: resolves stdout and stderr. */
   run: (

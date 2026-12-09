@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { JsonObject } from '@earendil-works/pi-durable'
 import type { ExecService } from '../exec/api.ts'
+import { slowGitTimeoutMs } from '../../lib/git.ts'
 import { isMissing, overshadowed } from '../../lib/errors.shared.ts'
 
 const configuredCommandTimeoutMs = 300_000
@@ -86,19 +87,21 @@ export async function addCheckout(
   if (add === undefined) {
     const checkoutFlags = checkout.slice(0, -1)
     const commitish = checkout.at(-1)!
-    await exec.git(source, 'worktree', 'add', ...checkoutFlags, path, commitish)
+    await exec.git(
+      { cwd: source, timeout: slowGitTimeoutMs },
+      'worktree',
+      'add',
+      ...checkoutFlags,
+      path,
+      commitish,
+    )
     return
   }
   try {
     await command(exec, 'add', add, source, name, path)
     if (!(await listed(exec, source, path)))
       throw new Error(`isolates.worktree.add left no worktree of ${source} at ${path}`)
-    await exec.git(
-      { cwd: path, timeout: configuredCommandTimeoutMs },
-      'checkout',
-      '-q',
-      ...checkout,
-    )
+    await exec.git({ cwd: path, timeout: slowGitTimeoutMs }, 'checkout', '-q', ...checkout)
   } catch (error) {
     await clearCheckout(exec, source, path).catch(overshadowed)
     throw error

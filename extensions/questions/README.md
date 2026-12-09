@@ -30,7 +30,10 @@ A question stays open until the user answers it (its card, or a Reply to that me
 settles it for them from what they said in its chat (messages' `settle`; the card then reads "@ultimate answered for
 you"). Typed input,
 answers to other messages and agent messages leave it open. While it is open, messages starts each of the asker's runs
-with a line listing it by its questions (see [Messages](../messages/README.md)).
+with a line listing it by its questions (see [Messages](../messages/README.md)). A conversation that is not a standing
+agent keeps one open card: its next `ask` replaces the open one, which leaves the Inbox but stays answerable in the
+transcript ("replaced by a newer question · you can still answer it", no Dismiss), and concluding the conversation
+closes both ("closed when this conversation was concluded").
 
 ## Card
 
@@ -49,8 +52,8 @@ advance in steps. Dismiss closes the message without an answer. Beside it, the `
 `data-receded` (a transcript behind a side chat's sheet) takes no keys. A message without questions gets a one-line answer
 field (sent as a Reply to that message) and Dismiss. On desktop, 1–9 or an option's letter (`y`/`n` for Yes/No, `o`
 for Something else) chooses, ↑/↓ moves between questions, Enter goes to the next question while one is unanswered,
-and sends from the last one or once all are answered; ⇧Enter sends at once, like a held Send; `/` focuses the note field, where Enter sends and
-⇧Enter breaks a line; Esc clears an answer, leaves the note field or, while Undo fills, undoes (so does `u`; Enter sends at once). The undo
+and sends from the last one or once all are answered; ⇧Enter sends at once, like a held Send; `/` focuses the note field, where Enter breaks
+a line and ⌘Enter (Ctrl+Enter) sends, so a half-written note never goes out; Esc clears an answer, leaves the note field or, while Undo fills, undoes (so does `u`; Enter sends at once). The undo
 window holds Escape (`holdEscape`), so it undoes before Escape can stop a run; the keys register in the page's
 shortcut registry. Only the shown conversation's newest open card takes these keys; they leave alone input/textarea editing and keys pressed in another
 card, on another control or in the panel, whose cards take no global keys.

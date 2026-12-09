@@ -27,14 +27,24 @@ export const localProtocol: ExecProtocol = {
 export function createExec(
   local: ExecProtocol,
   routed: () => ExecTargets | undefined,
+  owned = new Map<string, string>(),
 ): ExecService {
-  const resolve = (cwd: string) =>
-    (routed()?.targets() ?? [])
-      .filter((target) => under(cwd, target.root))
-      .reduce<ExecTarget | undefined>(
-        (best, target) => (best && best.root.length >= target.root.length ? best : target),
+  const resolve = (cwd: string) => {
+    const targets = routed()?.targets() ?? []
+    for (const target of targets) owned.set(target.root, target.id)
+    const root = [...owned.keys()]
+      .filter((owner) => under(cwd, owner))
+      .reduce<string | undefined>(
+        (best, owner) => (best && best.length >= owner.length ? best : owner),
         undefined,
-      ) ?? localTarget
+      )
+    if (root === undefined) return localTarget
+    const found = targets.find((target) => target.root === root)
+    if (found) return found
+    throw new Error(
+      `Exec target ${owned.get(root)} for ${cwd} (root ${root}) is no longer configured, and its directories never fall back to this machine. Restore the target in ~/.ultimate/settings.json, or restart Ultimate to run ${root} here.`,
+    )
+  }
   const route = (cwd: string): [ExecProtocol, ExecTarget] => {
     const target = resolve(cwd)
     return [target === localTarget ? local : routed()!, target]

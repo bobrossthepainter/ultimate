@@ -12,6 +12,7 @@ import { expectDistinctAgentNames } from '../../../../test/web/agent-names.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 import { registry, store, uiState } from '../../../../web/src/sdk/client.ts'
+import { BackgroundGroupsDoc } from '../../../coding-tools/refs.ts'
 import { OverviewDoc } from '../../../conversations/refs.ts'
 import { ConversationPhase } from '../../../conversations/ui.solid.tsx'
 import { RootsDoc } from '../../../lineage/refs.ts'
@@ -203,7 +204,7 @@ it("shows the coordinator's own turns and calls, the tree's cost, its workers an
     flush()
     expect(line()?.textContent).toContain('3 turns · 41 calls · $2.25 · with 1 worker')
   })
-  expect(line()?.textContent).toContain('with 1 worker·idle 20m')
+  expect(line()?.textContent).toContain('with 1 worker·quiet 20m')
   expect(line()?.querySelector('[data-silent]')).not.toBeNull()
   root().send('doc', {
     kind: OverviewDoc.kind,
@@ -220,6 +221,45 @@ it("shows the coordinator's own turns and calls, the tree's cost, its workers an
   })
   expect(line()?.querySelector('[data-silent]')).toBeNull()
   harness.activity = {}
+})
+
+it('keeps a coordinator and its owned subagent working until the background group ends', async ({
+  onTestFinished,
+}) => {
+  await registry.setLoaders({})
+  const { container, root, stream } = await mount(onTestFinished)
+  const coordinator = parseConversationId(10)
+  const worker = parseConversationId(11)
+  stream.send('conversations', [
+    ...conversations,
+    {
+      id: coordinator,
+      title: 'Coordinator',
+      branchOf: { conversationId: earlier, at: parseEntryId(1) },
+      busy: false,
+    },
+    { id: worker, parentConversationId: coordinator, ownerTaskId: 3 as TaskId, busy: false },
+  ])
+  const background = (started: Record<string, string[]>) => {
+    root().send('doc', { kind: BackgroundGroupsDoc.kind, value: { started } })
+    flush()
+  }
+  background({ [worker]: ['g'] })
+  for (const label of ['Earlier conversations', `Sub-agents of conversation ${coordinator}`]) {
+    const ref = agent.snapshot().find((entry) => !entry.offPage && entry.label === label)!.ref
+    expect(await agent.act({ steps: [{ ref, action: 'setOpen', args: [true] }] })).toMatchObject({
+      ok: true,
+    })
+    flush()
+  }
+  const row = container.querySelector(`[data-conversation="${coordinator}"]`)!
+  const childRow = container.querySelector(`[data-child-conversation="${worker}"]`)!
+  expect(row.querySelector('[data-status="working"]')).not.toBeNull()
+  expect(row.querySelector('[aria-label="Background running · row #10"]')).not.toBeNull()
+  expect(childRow.textContent).toContain('Working')
+  background({})
+  expect(row.querySelector('[data-status="working"]')).toBeNull()
+  expect(childRow.textContent).toContain('Idle')
 })
 
 it('marks a never-opened branch unseen once it answers after seen tracking began', async ({
@@ -279,6 +319,114 @@ it('marks a never-opened branch unseen once it answers after seen tracking began
   expect(status()).toBe('unseen')
 })
 
+it('appends older concluded families below existing rows and keeps the full history count', async ({
+  onTestFinished,
+}) => {
+  await registry.setLoaders({})
+  const { container, stream } = await mount(onTestFinished)
+  const families = Array.from({ length: 143 }, (_, index) => ({
+    id: parseConversationId(100 + index),
+    title: `Finished ${index}`,
+    busy: false,
+  }))
+  const last = families[0].id
+  const descendant = parseConversationId(300)
+  const previous = uiState.snapshot()
+  uiState.receive({ ...previous, 'ext.conversations.concluded': families.map(({ id }) => id) })
+  onTestFinished(() => uiState.receive(previous))
+  stream.send('conversations', [
+    ...conversations,
+    ...families,
+    { id: descendant, busy: false, branchOf: { conversationId: last, at: parseEntryId(1) } },
+  ])
+  flush()
+
+  const history = () => container.querySelector('section[aria-label="Concluded conversations"]')
+  const rows = () => [...history()!.querySelectorAll<HTMLElement>('[data-conversation]')]
+  const older = () => history()?.lastElementChild?.querySelector('button')
+  const act = async (label: string, action: string, args?: unknown[]) => {
+    const ref = agent.snapshot().find((entry) => !entry.offPage && entry.label === label)!.ref
+    expect(await agent.act({ steps: [{ ref, action, args }] })).toMatchObject({ ok: true })
+    flush()
+  }
+  expect(history()).toBeNull()
+  expect(container.textContent).toContain('Concluded · 144')
+  await act('Concluded conversations', 'setOpen', [true])
+  const initial = rows()
+  expect(initial.map((row) => row.dataset.conversation)).toEqual(
+    families
+      .slice(-50)
+      .toReversed()
+      .map(({ id }) => String(id)),
+  )
+  expect(older()?.textContent).toBe('Show 50 older · 93 more')
+  older()?.focus()
+  await act('Show 50 older · 93 more', 'press')
+  expect(rows()).toHaveLength(100)
+  expect(rows()[0]).toBe(initial[0])
+  expect(older()?.textContent).toBe('Show 43 older')
+  expect(document.activeElement).toBe(older())
+
+  await act('Show 43 older', 'press')
+  expect(rows().map((row) => row.dataset.conversation)).toEqual(
+    [...families.toReversed().map(({ id }) => id), descendant].map(String),
+  )
+  expect(
+    history()?.querySelector(`[data-branches-of="${last}"] [data-conversation="${descendant}"]`),
+  ).not.toBeNull()
+  expect(container.textContent).toContain('Concluded · 144')
+  expect(history()?.textContent).not.toMatch(/Show \d+ older/)
+  await act('Earlier conversations', 'setOpen', [true])
+  expect(
+    container.querySelector(
+      `section[aria-label="Earlier conversations"] [data-conversation="${earlier}"]`,
+    ),
+  ).not.toBeNull()
+})
+
+it('shows a question on its branch and counts it for Ultimate until it is answered', async ({
+  onTestFinished,
+}) => {
+  await registry.setLoaders({})
+  const { container, root, stream } = await mount(onTestFinished)
+  const sibling = parseConversationId(25)
+  stream.send('conversations', [
+    ...conversations,
+    {
+      id: sibling,
+      branchOf: { conversationId: ROOT, at: parseEntryId(1) },
+      busy: false,
+      inputAt: 3,
+    },
+  ])
+  const question = {
+    id: 1,
+    from: branch,
+    to: 'user',
+    text: 'Ready to review?',
+    at: 1,
+    reply: true,
+  }
+  const send = (state: 'delivered' | 'answered') => {
+    root().send('doc', {
+      kind: MessagesDoc.kind,
+      value: { messages: [{ ...question, state }], next: 2 },
+    })
+    flush()
+  }
+  const waiting = (id: number) =>
+    container.querySelector(`[data-in-flight="${id}"] [data-status="waiting"]`)
+  const standing = container.querySelector('[data-standing="ultimate"]')
+  send('delivered')
+  expect(waiting(branch)).not.toBeNull()
+  expect(waiting(sibling)).toBeNull()
+  expect(standing?.textContent).toContain('waits')
+
+  send('answered')
+  expect(waiting(branch)).toBeNull()
+  expect(standing?.textContent).not.toContain('waits')
+})
+
 it('lets an agent switch, rename, and persist a folded section', async ({ onTestFinished }) => {
   await registry.setLoaders({})
   const { container } = await mount(onTestFinished)
@@ -320,4 +468,89 @@ it('lets an agent switch, rename, and persist a folded section', async ({ onTest
     value: ['in-flight'],
     source: 'agent',
   })
+})
+
+it('shows active ACP sessions working in flight and nests delegated runs under their caller', async ({
+  onTestFinished,
+}) => {
+  await registry.setLoaders({})
+  const { container, stream } = await mount(onTestFinished)
+  const composer = parseConversationId(20)
+  const delegated = parseConversationId(21)
+  const send = (composerBusy: boolean, delegatedBusy: boolean) => {
+    stream.send('conversations', [
+      ...conversations,
+      {
+        id: composer,
+        title: 'Antigravity',
+        label: 'acp',
+        external: 'antigravity',
+        busy: composerBusy,
+        inputAt: 4,
+      },
+      {
+        id: delegated,
+        title: 'Fix the README',
+        label: 'antigravity',
+        external: 'antigravity',
+        parentConversationId: branch,
+        ownerTaskId: 7 as TaskId,
+        busy: delegatedBusy,
+        inputAt: 5,
+      },
+    ])
+    flush()
+  }
+  send(true, true)
+  const composerRow = container.querySelector(`[data-in-flight="${composer}"]`)!
+  expect(composerRow).not.toBeNull()
+  expect(composerRow.querySelector('[data-status="working"]')).not.toBeNull()
+  expect(composerRow.querySelector('[title="working"]')).not.toBeNull()
+
+  expect(container.querySelector(`[data-in-flight="${delegated}"]`)).toBeNull()
+  const branchRow = container.querySelector(`[data-in-flight="${branch}"]`)!
+  expect(branchRow.querySelector('[data-status="working"]')).not.toBeNull()
+  expect(branchRow.querySelector('[title="Subagents working"]')).not.toBeNull()
+  const nestedRow = container.querySelector(`[data-child-conversation="${delegated}"]`)!
+  expect(nestedRow).not.toBeNull()
+  expect(nestedRow.textContent).toContain('antigravity')
+  expect(nestedRow.textContent).toContain('working')
+
+  send(false, false)
+  expect(composerRow.querySelector('[data-status="idle"]')).not.toBeNull()
+  expect(branchRow.querySelector('[data-status="idle"]')).not.toBeNull()
+  expect(nestedRow.textContent).toContain('idle')
+})
+
+it('lists a run delegated from a root in flight, since the root row has no sub-agents', async ({
+  onTestFinished,
+}) => {
+  await registry.setLoaders({})
+  const { container, stream } = await mount(onTestFinished)
+  const delegated = parseConversationId(22)
+  stream.send('conversations', [
+    ...conversations,
+    {
+      id: delegated,
+      title: 'Summarise the repo',
+      label: 'antigravity',
+      external: 'antigravity',
+      parentConversationId: ROOT,
+      ownerTaskId: 8 as TaskId,
+      busy: true,
+      inputAt: 6,
+    },
+    {
+      id: parseConversationId(23),
+      title: 'Dream pass',
+      label: 'agent',
+      parentConversationId: ROOT,
+      ownerTaskId: 9 as TaskId,
+      busy: true,
+      inputAt: 7,
+    },
+  ])
+  flush()
+  expect(container.querySelector(`[data-in-flight="${delegated}"]`)).not.toBeNull()
+  expect(container.querySelector('[data-in-flight="23"]')).toBeNull()
 })

@@ -243,7 +243,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
   const ultimate = (await f.harness.snapshot(Standing, ROOT_CONVERSATION_ID, context))!.ultimate
   const summary = (id: number, title: string, more: Partial<ConversationSummary> = {}) =>
     ({ id: id as ConversationId, title, busy: false, ...more }) as ConversationSummary
-  // Open work is a branch or side chat not concluded: no root, standing agent, owned child or script run.
+  // Open work is a branch or side chat not concluded: no root, standing agent, owned child, script run or ACP session.
   f.conversations(
     [
       summary(1, 'Root'),
@@ -253,6 +253,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
       summary(42, 'Landed'),
       summary(43, 'Scout', { label: 'scout', ownerTaskId: 7 as never }),
       summary(44, 'Watch CI', { label: 'watcher' }),
+      summary(45, 'Antigravity', { label: 'acp', external: 'antigravity' }),
     ],
     [42 as ConversationId],
   )
@@ -286,7 +287,7 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
     },
     { text: 'Question 103', ref: '#103', from: 1 },
   ])
-  expect(seed.todos).toEqual([{ text: 'Keep this', owner: 'ultimate' }])
+  expect(seed.todos).toEqual([{ text: 'Keep this', owner: 'ultimate', at: 1 }])
   expect(seed.automations).toEqual([
     { name: 'Daily', prompt: 'Review', schedule: { kind: 'every', ms: 86400000 } },
   ])
@@ -321,6 +322,8 @@ it('carries the seed into a fresh chapter once, including user memory, the hando
     },
   ])
   expect(after.todos.next).toBe(6)
+  expect(after.todos.items[0].at).toBe(1)
+  expect(after.todos.items[1].at).toBeGreaterThan(1)
   expect(after.seed.applied).toBeGreaterThan(0)
   expect(after.seed.automations).toEqual(['Daily'])
   const chapterEntries = async () => {
@@ -439,6 +442,31 @@ it('carries subscriber-only schedules as to-dos instead of recreating stale conv
   expect((await f.harness.snapshot(SeedState, ROOT_CONVERSATION_ID, context))!.automations).toEqual(
     [],
   )
+})
+
+it("leaves a goal's own reminder behind with its goal", async () => {
+  const f = await fixture()
+  await f.source()
+  const signal = new AbortController().signal
+  await f.host.invoke(
+    'automations',
+    'create',
+    {
+      name: 'Goal reminder · goal 3',
+      schedule: 'every 30m',
+      subscribers: ['@ultimate'],
+      key: 'goal.reminder:3',
+    },
+    signal,
+  )
+  await f.host.invoke(
+    'automations',
+    'create',
+    { name: 'Standup', schedule: 'every 1d', subscribers: ['@ultimate'] },
+    signal,
+  )
+  const seed = await buildSeed(f.host, PREPARED)
+  expect(seed.automations.map(({ name }) => name)).toEqual(['Standup'])
 })
 
 it('carries event and standing context triggers, but leaves numeric context targets for recreation', async () => {

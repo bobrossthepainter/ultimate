@@ -18,6 +18,15 @@ export async function concludedIn(tx: Tx): Promise<Set<ConversationId>> {
   return new Set(Array.isArray(ids) ? (ids as ConversationId[]) : [])
 }
 
+export async function concludedOnceIn(tx: Tx): Promise<Set<ConversationId>> {
+  const at = (await tx.doc(UiState, ROOT_CONVERSATION_ID))['ext.conversations.concludedAt']
+  return new Set(
+    at && typeof at === 'object' && !Array.isArray(at)
+      ? Object.keys(at).map((id) => Number(id) as ConversationId)
+      : [],
+  )
+}
+
 const ProjectedThroughAtCleanClose = defineDoc<Record<string, EntryId>>({
   kind: 'conversations.projected',
   checkpointWhen: () => true,
@@ -100,10 +109,10 @@ export function projection(
       const trusted = markCoversOnlyTheFirstOpenOfAProcess.opened ? undefined : mark
       markCoversOnlyTheFirstOpenOfAProcess.opened = true
       const owners = new Map<ConversationId, ConversationId>()
-      const topOf = (id: ConversationId) => {
-        let top = id
-        while (owners.has(top)) top = owners.get(top)!
-        return top
+      const inConcludedTree = (id: ConversationId, concluded: Set<ConversationId>) => {
+        for (let at: ConversationId | undefined = id; at !== undefined; at = owners.get(at))
+          if (concluded.has(at)) return true
+        return false
       }
       const selected: ConversationId[] = []
       let cursor: Cursor | undefined
@@ -119,7 +128,7 @@ export function projection(
             if (newest !== undefined && newest > through) through = newest
             if (
               trusted === undefined ||
-              !concluded.has(topOf(id)) ||
+              !inConcludedTree(id, concluded) ||
               (newest !== undefined && newest > trusted) ||
               (await stale?.(tx, record))
             )

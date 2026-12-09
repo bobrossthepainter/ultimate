@@ -123,7 +123,7 @@ it('clears and reruns a configured add command a crash interrupted', async () =>
     await until(async () => {
       if (child.exitCode !== null) throw new Error(output)
       return readFile(started, 'utf8').then(
-        () => true,
+        (text) => text.endsWith('\n'),
         () => false,
       )
     })
@@ -212,8 +212,9 @@ exec git "$@"
     try {
       await until(async () => {
         if (child.exitCode !== null) throw new Error(output)
+        // The shell creates the file before it writes the line: a crash between the two left it empty.
         return readFile(started, 'utf8').then(
-          () => true,
+          (text) => text.endsWith('\n'),
           () => false,
         )
       })

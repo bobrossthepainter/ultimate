@@ -1,8 +1,12 @@
 import { AgentDoc, defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
-import type { ConversationId, Cursor, Tx } from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { onCommit } from '../../lib/commits.ts'
+import type { ConversationId, Cursor, EntryId, Tx } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
+import { ConversationsApi } from '../conversations/api.ts'
+import { Branches } from '../workspaces/api.ts'
 import { agentDefinitions, hostDefault } from '../../lib/agents.ts'
 import { nextAt } from './schedule.ts'
 import type { Automation, Run } from './types.shared.ts'
@@ -15,6 +19,7 @@ import { RunLabel } from './types.shared.ts'
 const MAX_FIRES_PER_HOUR = 6
 const FIRE_WINDOW_MS = 3600000
 const RETAINED_RUNS = 50
+const SUBMISSION_PAGE = 200
 const owner = {
   ownership: { kind: 'conversation' as const },
   conversationId: ROOT_CONVERSATION_ID,
@@ -158,8 +163,112 @@ export function scheduler(
     finish(state, id, runId, status, answer)
     const a = state.automations[id]
     if (!a || status === 'aborted') return
+    const conversationId = a.runs.find((r) => r.id === runId)?.conversationId
+    if (status === 'done' && conversationId !== undefined)
+      await concludeFinishedRun(tx, conversationId)
     const text = status === 'done' ? answer?.trim() || '(no answer)' : `Run failed: ${answer}`
     if (a.subscribers.length) await deliver(tx, a, `run:${runId}`, 'finished', text)
+  }
+  const answeredAfterALaterSuccess = (a: Automation, run: Run, answer: EntryId) =>
+    a.runs.some(
+      (later) =>
+        later.status === 'done' &&
+        Number(later.id) > Number(run.id) &&
+        Number(later.id) < Number(answer),
+    )
+  async function recover(tx: Tx, conversationId: ConversationId, answer: EntryId) {
+    const state = await tx.doc(Automations)
+    for (const a of Object.values(state.automations)) {
+      const run = a.runs.find((r) => r.conversationId === conversationId)
+      if (!run) continue
+      if (run.status !== 'failed') return
+      if (answeredAfterALaterSuccess(a, run, answer)) return
+      run.firstTurnFailure = run.answer ?? 'failed'
+      const text = await host.need(MessagesApi).answerText(tx, conversationId, answer)
+      finish(state, a.id, run.id, 'done', text)
+      await concludeFinishedRun(tx, conversationId)
+      if (a.subscribers.length)
+        await deliver(tx, a, `run:${run.id}:recovered`, 'finished', text.trim() || '(no answer)')
+      return
+    }
+  }
+  async function concludeFinishedRun(tx: Tx, conversationId: ConversationId) {
+    const conversations = host.need(ConversationsApi)
+    if ((await conversations.concludedOnceIn(tx)).has(conversationId)) return
+    if (await host.want(Branches)?.working(tx, conversationId)) return
+    await conversations.concludeIn(tx, [conversationId], conversationId)
+  }
+  async function runConversations() {
+    const ledger = await host.harness().snapshot(Automations, BACKGROUND_CONTEXT)
+    const runs = Object.values(ledger?.automations ?? {}).flatMap((a) => a.runs)
+    const of = (status: Run['status']) =>
+      new Set(
+        runs.flatMap((r) =>
+          r.status === status && r.conversationId !== undefined ? [r.conversationId] : [],
+        ),
+      )
+    return { done: of('done'), failed: of('failed') }
+  }
+  async function firstAnswer(conversationId: ConversationId) {
+    let cursor: Cursor | undefined
+    do {
+      const page = await host.scanSubmissions(
+        { conversationId, status: 'done' },
+        SUBMISSION_PAGE,
+        cursor,
+        BACKGROUND_CONTEXT,
+      )
+      for (const s of page.items) if (s.type === 'input' && s.status === 'done') return s.answer
+      cursor = page.next
+    } while (cursor)
+    return undefined
+  }
+  async function recoverAnswered(answered?: { conversationId: ConversationId; answer: EntryId }) {
+    const { done, failed } = await runConversations()
+    const finished = answered
+      ? done.has(answered.conversationId)
+        ? [answered.conversationId]
+        : []
+      : [...done]
+    for (const id of finished)
+      await host.harness().commit((tx) => concludeFinishedRun(tx, id), BACKGROUND_CONTEXT)
+    const targets = answered
+      ? failed.has(answered.conversationId)
+        ? [answered]
+        : []
+      : await Promise.all(
+          [...failed].map(async (conversationId) => ({
+            conversationId,
+            answer: await firstAnswer(conversationId),
+          })),
+        )
+    for (const { conversationId, answer } of targets)
+      if (answer)
+        await host.harness().commit((tx) => recover(tx, conversationId, answer), BACKGROUND_CONTEXT)
+  }
+  function settleRunsWhenTheyAnswer() {
+    let recovery = Promise.resolve()
+    const queue = (answered?: { conversationId: ConversationId; answer: EntryId }) => {
+      recovery = recovery
+        .then(() => recoverAnswered(answered))
+        .catch((error: unknown) =>
+          host.notice(`Settling answered automation runs failed: ${String(error)}`),
+        )
+    }
+    const unsubscribe = onCommit(host.harness(), (publication) => {
+      for (const change of publication.changes)
+        if (
+          change.type === 'submission' &&
+          change.value.type === 'input' &&
+          change.value.status === 'done'
+        )
+          queue({ conversationId: change.value.conversationId, answer: change.value.answer })
+    })
+    queue()
+    return async () => {
+      unsubscribe()
+      await recovery
+    }
   }
   async function fire(tx: Tx, a: Automation, firedAt: number, text = '') {
     if (await host.want(Hold)?.held(tx, a.id)) return { id: a.id }
@@ -294,7 +403,7 @@ export function scheduler(
       runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
   })
 
-  return { RunTask, Scheduler, fire, scanRunsBeforeWrites }
+  return { RunTask, Scheduler, fire, settleRunsWhenTheyAnswer, scanRunsBeforeWrites }
 }
 function finish(
   state: { automations: Record<string, Automation> },

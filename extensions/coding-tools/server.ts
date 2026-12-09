@@ -41,12 +41,11 @@ import {
 } from './refs.ts'
 import { Concluded, ConversationsApi } from '../conversations/api.ts'
 import { defineEffect } from '../../lib/effect.ts'
-import { BackgroundGroups } from './api.ts'
+import { BackgroundGroups, PendingWork } from './api.ts'
 import {
   dropHostNodeEnv,
   forgetCommand,
   forgetStarted,
-  logTail,
   recordStarted,
   startBackground,
   type Started,
@@ -56,13 +55,45 @@ import {
   type Swept,
   takeStarted,
 } from './background.ts'
+import { logTail } from '../../lib/log-tail.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
-import { inProcess } from '../../lib/errors.shared.ts'
+import { inProcess, settled } from '../../lib/errors.shared.ts'
 import { getOrThrow } from '@earendil-works/pi-durable/env'
-import { bashRefusal, readRefusal } from './refusals.ts'
+import { bashRefusal, readRefusal, urlReadRefusal } from './refusals.ts'
 import { createsExtension, skillHints, SkillHints } from './skill-hints.ts'
 
 const homesOf = (userHome: string) => [...new Set([userHome, homedir()])]
+
+const fileTurns = new Map<string, Promise<unknown>>()
+async function inFileTurn<T>(
+  api: ToolExecutionApi,
+  path: string,
+  context: Context,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!api.env) return run()
+  const key = getOrThrow(await api.env.absolutePath(path.replace(/^@/, ''), context))
+  const turn = settled(fileTurns.get(key) ?? Promise.resolve()).then(run)
+  fileTurns.set(key, turn)
+  try {
+    return await turn
+  } finally {
+    if (fileTurns.get(key) === turn) fileTurns.delete(key)
+  }
+}
+
+async function refuseSecretStore(
+  path: string,
+  api: ToolExecutionApi,
+  context: Context,
+  userHome: string,
+) {
+  if (!api.env) throw new Error('No execution environment is configured')
+  const opened = getOrThrow(await api.env.absolutePath(path.replace(/^@/, ''), context))
+  const refused = readRefusal(opened, homesOf(userHome))
+  if (refused) throw new Error(refused)
+  return opened
+}
 
 function refusingSecretReads(
   read: ReturnType<typeof createReadTool>,
@@ -72,11 +103,12 @@ function refusingSecretReads(
   return defineTool({
     ...read,
     async execute(args, api, context) {
-      if (!api.env) throw new Error('No execution environment is configured')
-      const opened = getOrThrow(await api.env.absolutePath(args.path.replace(/^@/, ''), context))
-      const refused = readRefusal(opened, homesOf(userHome))
-      if (refused) throw new Error(refused)
-      const result = await read.execute(args, api, context)
+      const url = urlReadRefusal(args.path)
+      if (url) throw new Error(url)
+      const opened = await refuseSecretStore(args.path, api, context, userHome)
+      const result = await inFileTurn(api, args.path, context, () =>
+        read.execute(args, api, context),
+      )
       if (!result.kind && !result.isError) await recordRead(opened, api, context)
       return result
     },
@@ -86,12 +118,16 @@ function refusingSecretReads(
 function withEditAdvice(
   edit: ReturnType<typeof createEditTool>,
   hints: ReturnType<typeof skillHints>,
+  userHome: string,
 ) {
   return defineTool({
     ...edit,
     async execute(args, api, context) {
+      await refuseSecretStore(args.path, api, context, userHome)
       try {
-        const result = await edit.execute(args, api, context)
+        const result = await inFileTurn(api, args.path, context, () =>
+          edit.execute(args, api, context),
+        )
         return hints.afterChange(result, args.path, false, api, context)
       } catch (error) {
         if (error instanceof Error && error.message.startsWith('Could not find'))
@@ -166,7 +202,7 @@ const DurableCancellations = defineDoc<{ calls: Record<string, number> }>({
   fork: 'initial',
   initial: () => ({ calls: {} }),
 })
-export const docs = [DurableCancellations, BackgroundGroups, SkillHints]
+export const docs = [DurableCancellations, BackgroundGroups, PendingWork, SkillHints]
 
 async function untilStopped(
   run: (context: Context) => Promise<ToolExecutionResult | ToolPark>,
@@ -314,6 +350,7 @@ export default function codingTools(
     | 'emit'
     | 'harness'
     | 'home'
+    | 'workHome'
     | 'userHome'
     | 'images'
     | 'need'
@@ -329,8 +366,11 @@ export default function codingTools(
   const advisedWrite = defineTool({
     ...write,
     async execute(args, api, context) {
+      await refuseSecretStore(args.path, api, context, host.userHome)
       const newExtension = await createsExtension(args.path, api, context)
-      const result = await write.execute(args, api, context)
+      const result = await inFileTurn(api, args.path, context, () =>
+        write.execute(args, api, context),
+      )
       return hints.afterChange(result, args.path, newExtension, api, context)
     },
   })
@@ -390,7 +430,7 @@ export default function codingTools(
     }, BACKGROUND_CONTEXT)
   }
   host.onOpen(() =>
-    sweepEarlierProcesses(host.home, startedByThisProcess, reportRestart)
+    sweepEarlierProcesses(host.home, host.workHome, startedByThisProcess, reportRestart)
       .then(() =>
         host.harness().commit((tx) => forgetStarted(tx, startedByThisProcess), BACKGROUND_CONTEXT),
       )
@@ -401,7 +441,7 @@ export default function codingTools(
   const StopBackground = defineEffect<{ groups: Started[] }, null>(
     'coding-tools.stop-background',
     async ({ groups }) => {
-      await stopStarted(host.home, groups)
+      await stopStarted(host.home, host.workHome, groups)
       return null
     },
     async (_tx, { groups }, outcome) => {
@@ -461,7 +501,7 @@ export default function codingTools(
         if (!api.env) throw new Error('No execution environment is configured')
         const { pgid, log, started, stop, exited } = await startBackground(
           host,
-          exec.start,
+          exec,
           api.conversationId,
           api.env.cwd,
           args.command,
@@ -507,7 +547,7 @@ export default function codingTools(
         throw new Error(
           `An interruptible command must only wait, but this one changes things (${change}). Run the change in its own bash call, then wait in a separate interruptible one.`,
         )
-      const commitLogsSharedWithSshTargets = join(host.home, 'commit-logs')
+      const commitLogsSharedWithSshTargets = join(host.workHome, 'commit-logs')
       await mkdir(commitLogsSharedWithSshTargets, { recursive: true })
       const invocationLog = join(commitLogsSharedWithSshTargets, `${randomUUID()}.log`)
       const call = createBashTool({
@@ -544,7 +584,7 @@ export default function codingTools(
     tools: [
       refusingSecretReads(createReadTool({ images: host.images }), host.userHome, hints.read),
       { ...advisedWrite, callers: ['model'] },
-      { ...withEditAdvice(createEditTool(), hints), callers: ['model'] },
+      { ...withEditAdvice(createEditTool(), hints, host.userHome), callers: ['model'] },
       tracedBashTool,
     ] as ToolRegistration[],
     wraps: [

@@ -1,5 +1,7 @@
 import type {
   ConversationId,
+  EntryId,
+  EntryRecord,
   GenerationResult,
   SubmissionId,
   TaskId,
@@ -8,9 +10,12 @@ import type {
 import { awaitWithContext } from '@earendil-works/chord/context'
 import type { Context } from '@earendil-works/chord/context'
 import { defineTask, InboxDoc, LiveDoc, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
+import { parseTaskId } from '../../lib/ids.shared.ts'
+import { BackgroundGroups, PendingWork } from '../coding-tools/api.ts'
 import { onCommit } from '../../lib/commits.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
+import { MessageEntry } from '../entries/api.ts'
 import { Subagents } from '../subagents/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { Messages } from './api.ts'
@@ -25,12 +30,25 @@ import { scanNonterminalTasks } from './tasks.ts'
 async function hasRunQueuedInputOrWakeTask(tx: Tx, id: ConversationId, notifies: boolean) {
   if ((await tx.doc(LiveDoc, id)).run || (await tx.doc(InboxDoc, id)).items.length) return true
   if ((await scanNonterminalTasks(tx, 'ultimate.subagent-reporter', id)).length) return true
-  return (
-    notifies &&
+  if (!notifies) return false
+  if (
     (await scanNonterminalTasks(tx, 'lineage.notify', id)).some(
       (task) => (task.input as { wake?: unknown }).wake !== false,
     )
   )
+    return true
+  return hasBackgroundWork(tx, id)
+}
+
+async function hasBackgroundWork(tx: Tx, id: ConversationId) {
+  if ((await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)).started[id]?.length) return true
+  for (const task of Object.keys(
+    (await tx.doc(PendingWork, ROOT_CONVERSATION_ID)).pending[id] ?? {},
+  )) {
+    const status = (await tx.task(parseTaskId(Number(task))))?.state.status
+    if (status !== undefined && status !== 'terminal') return true
+  }
+  return false
 }
 
 async function concludedOrWorkUnderway(
@@ -42,6 +60,24 @@ async function concludedOrWorkUnderway(
   if (concludedByLandingOrUser) return true
   if (await host.need(WorkspacesApi).landingPending(tx, id)) return true
   return busy(tx, id, false)
+}
+
+function theUsersOwnInput(entry: EntryRecord | undefined): boolean {
+  if (entry?.kind === 'pi.user')
+    return typeof (entry.data as { device?: unknown })?.device === 'string'
+  if (entry?.kind === 'review.comments') return true
+  return MessageEntry.is(entry) && entry.data.from === 'user' && entry.data.re !== undefined
+}
+
+async function answersTheUserInAConcludedBranch(
+  host: ExtensionHost,
+  tx: Tx,
+  id: ConversationId,
+  inputs: { entry: EntryId }[],
+): Promise<boolean> {
+  if (!(await host.need(ConversationsApi).concludedOnceIn(tx)).has(id)) return false
+  for (const { entry } of inputs) if (!theUsersOwnInput(await tx.entry(entry))) return false
+  return true
 }
 
 export const working = (tx: Tx, id: ConversationId) => busy(tx, id, true)
@@ -75,6 +111,7 @@ interface Route {
   options: {
     note?: boolean
     report?: boolean
+    routed?: EntryId
   }
 }
 
@@ -177,13 +214,15 @@ export function route(host: ExtensionHost) {
                 ? await answerText(tx, id, answer)
                 : ''
             if (!text.trim()) return []
-            const report = !(await concludedOrWorkUnderway(host, tx, id))
+            const report =
+              !(await concludedOrWorkUnderway(host, tx, id)) &&
+              !(await answersTheUserInAConcludedBranch(host, tx, id, inputsSettledByThisAnswer))
             return [
               {
                 to: by,
                 text,
                 requestId: `route:${answer}`,
-                options: { note: !report, report },
+                options: { note: !report, report, routed: answer },
               },
             ]
           }

@@ -64,9 +64,13 @@ export async function browserBinary() {
 }
 
 export function sandboxHint(error: unknown) {
-  if (!(error instanceof Error) || !error.message.includes('No usable sandbox')) return error
+  if (
+    !(error instanceof Error) ||
+    !/No usable sandbox|Chromium sandboxing failed/.test(error.message)
+  )
+    return error
   return new Error(
-    `Chromium cannot build its sandbox here. Set ULTIMATE_CHROMIUM_SANDBOX=0 in the environment Ultimate starts in to launch it without one: that removes Chromium's sandbox, so the machine or container is the only boundary around pages the agent opens.\n\n${error.message}`,
+    `Chromium cannot build its sandbox here (on Ubuntu, AppArmor's kernel.apparmor_restrict_unprivileged_userns=1 blocks it). Have the user restart the Ultimate host with ULTIMATE_CHROMIUM_SANDBOX=0 (see SECURITY.md), which removes Chromium's sandbox so the machine or container is the only boundary around pages the agent opens, or allow user namespaces for Chromium; launching your own browser does not fix it.\n\n${error.message}`,
     { cause: error },
   )
 }
@@ -574,7 +578,7 @@ export default function browserExtension(host: ExtensionHost) {
             })
             return browser
           })
-          .catch((error) => {
+          .catch((error: unknown) => {
             if (state.launched === launched) state.launched = undefined
             throw sandboxHint(error)
           })

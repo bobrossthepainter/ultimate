@@ -4,9 +4,9 @@ import type { LinkRenderer } from '@/sdk/solid'
 import { cn, useExternal, useSystem } from '@/sdk/solid'
 import { at, label } from './links.web.ts'
 import {
-  canFrameLoopbackPreviews,
   getPreviews,
   isLoopback,
+  previewFrameUrl,
   reachable,
   show,
   subscribe,
@@ -33,13 +33,15 @@ export function previewTarget(
   const live = known.find((item) => item.running)
   if (!live)
     return known.length || isPreviewOwnUrl ? { kind: 'off', reason: 'Not running' } : undefined
-  if (!canFrameLoopbackPreviews) {
+  const frameBase =
+    isLoopback(location.hostname) || url.pathname === '/' ? previewFrameUrl(live) : undefined
+  if (!frameBase) {
     const remote = reachable(live)
     return remote
       ? { kind: 'tailnet', href: at(remote, url) }
       : { kind: 'off', reason: 'Only on this machine' }
   }
-  const frame = at(live.url, url)
+  const frame = at(frameBase, url)
   return {
     kind: 'frame',
     href: frame,
@@ -69,7 +71,9 @@ export const PreviewLink: LinkRenderer = (props) => {
   const text = () => {
     const link = target()
     const parts = content.toArray()
-    return link?.kind === 'tailnet' && parts.length === 1 && typeof parts[0] === 'string'
+    const remote =
+      link?.kind === 'tailnet' || (link?.kind === 'frame' && !isLoopback(location.hostname))
+    return remote && parts.length === 1 && typeof parts[0] === 'string'
       ? label(parts[0], props.href, link.href)
       : content()
   }

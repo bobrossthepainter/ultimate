@@ -118,7 +118,10 @@ so branches adding divergences in parallel do not edit the same lines.
   through `exec.start`/`exec.run`, the lander's stale-ref diff reads through `exec.git`, upstream's `antigravity` tool
   starts `agy -p` with a local `spawnGroup` (host-local allowlist, like `acp`), and `lint/ultimate.ts` no longer bans
   importing `runGroup`, which spawns only through the `start` it is given; second 2026-12-02 merge: upstream's
-  lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`)
+  lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`;
+  2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
+  `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
+  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -157,7 +160,8 @@ so branches adding divergences in parallel do not edit the same lines.
 - Touches: `extensions/browser/server.ts` (`sandboxHint`), `extensions/browser/README.md`,
   `extensions/browser/test/browser-binary.test.ts`
 - Why: A launch that fails with "No usable sandbox" names `ULTIMATE_CHROMIUM_SANDBOX=0` and that it leaves the
-  container as the only boundary
+  container as the only boundary. Upstream added its own hint for "Chromium sandboxing failed" (Ubuntu AppArmor) in the
+  2026-12-09 merge; `sandboxHint` matches both texts and carries upstream's wording beside the container boundary
 - Upstream: candidate
 
 ### Brave search extension
@@ -180,7 +184,7 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/workspaces/test/e2e/workspaces.test.ts`, `test/e2e/supervisor-helpers.ts`,
   `extensions/instance/test/instance-previews.test.ts`
-- Why: Git shim resolves git from `PATH`; the supervisor fixture reads the local URL
+- Why: Git shim resolves git from `PATH`; the supervisor fixture reads the local URL; `fixture()` takes `{ args, prepare }`, so upstream's stalled-teardown supervisor tests pass `prepare` (2026-12-07 merge)
 - Upstream: local-only
 
 ### Mermaid extension
@@ -299,7 +303,10 @@ so branches adding divergences in parallel do not edit the same lines.
   `.ultimate/skills/preview-demo/`, `skills/ui-preview-round/SKILL.md`, `extensions/instance/test/e2e/instance.test.ts`.
   Since the 2026-11-16 merge, start writes upstream's crash pid file before publishing to Caddy, and stop unpublishes
   after the pid-file-aware `stopGroup`. Since the second 2026-12-02 merge `previewEnv` sets upstream's
-  `PI_CODING_AGENT_DIR` (a preview's own Pi config) beside the fork's Caddy `port`
+  `PI_CODING_AGENT_DIR` (a preview's own Pi config) beside the fork's Caddy `port`. Since the 2026-12-05 merge the
+  Caddy link and switcher sit on upstream's `previewFrameUrl` (tailnet framing): `reachable` is the fallback when no
+  frame URL fits, the switcher lists a Caddy preview it cannot frame and opens it in a tab, `list` goes through
+  upstream's `listedPreviews` with the `caddy` field, and `previewEnv` gets upstream's `parentOrigins`
 - Why: Previews were reachable only on loopback, so their links were useless from other LAN devices. When the host
   project is served by Caddy, `instance start` and the preview demo publish the preview at
   `https://<domain>:9490–9499`, and that link is the one handed to the user; without Caddy nothing changes
@@ -338,8 +345,8 @@ so branches adding divergences in parallel do not edit the same lines.
 - Touches: `extensions/antigravity-provider/` (restored from upstream's `fe1c9caa^`, its executable read from `acp`'s
   `ULTIMATE_AGY_COMMAND`), `shared/extension-api.ts` (`antigravity-provider` in `defaultOff`), `docs/settings.md`;
   the host-local exec allowlist in `vite.config.ts` names it. Since the 2026-12-02 merge upstream ships its own
-  `extensions/antigravity` (an `antigravity` tool that hands a whole task to the unmodified `agy -p`, which Google's
-  terms permit), so the fork's provider moved to the folder and extension name `antigravity-provider`; its model
+  `extensions/antigravity` (an `antigravity` tool that hands a whole task to Antigravity, since the second 2026-12-05
+  merge through `acp`'s `agy acp` sessions instead of `agy -p`), so the fork's provider moved to the folder and extension name `antigravity-provider`; its model
   provider id stays `antigravity`, so `antigravity/<model>` ids are unchanged. Turning it on takes
   `antigravity-provider` in `extensions.enable`
 - Why: the user decided to keep running Gemini models from the `agy` login as normal Ultimate models (card 751,
@@ -348,6 +355,44 @@ so branches adding divergences in parallel do not edit the same lines.
   be suspended. Each upstream merge must re-check it against `agy` and relay changes (`agy -p`, `agy models`,
   `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
 - Upstream: local-only (never a give-back candidate)
+
+### Standing lookup names discovery errors
+
+- Touches: `extensions/subagents/server.ts` (`standing()` and `discoveryError`), `extensions/subagents/test/standing.test.ts`
+- Why: A standing agent whose definition fails to parse (an unknown field from a newer core) was reported as
+  `Unknown standing agent @x. Standing agents: none`; the lookup now throws the discovery error naming the file, the
+  parse error and the fix
+- Upstream: candidate
+
+### Exec fails closed on a changed target
+
+- Touches: `server/harness.ts` (environment cache keyed by the resolved target, `Execution.where`),
+  `extensions/exec/exec.ts`, `extensions/exec/server.ts`, `extensions/exec/api.ts`, `extensions/exec/README.md`,
+  `extensions/ssh-exec/README.md`, `test/exec.test.ts`
+- Why: The harness cached each directory's environment by cwd for its lifetime, and exec resolved a root whose target
+  was removed to `local`, so a reconfigured or removed ssh-exec target left the agent's tools on the old target while
+  git and the lander's checks silently ran on the host. Decision D2 of the remote-exec direction
+- Upstream: candidate
+
+### Work home and background bash on SSH targets
+
+- Touches: `server/harness.ts`, `server/extensions.ts` (`workHome`, `ULTIMATE_WORK_HOME`), `extensions/workspaces/`
+  (worktrees, lander checkout, `lander-tmp` for non-local targets), `extensions/attachments/server.ts`,
+  `extensions/coding-tools/` (commit-logs, background logs; background shell prints its own pid as the pgid),
+  `extensions/instance/server.ts`, `scripts/reset.ts`, `test/e2e/ssh-exec.test.ts`, docs
+- Why: D5 of the execution-location decisions: files the execution environment must see at the same path live in an
+  environment-owned folder, so remote-ssh's sync can cover it; SQLite, secrets and locks stay host-only. Background
+  `bash` on an ssh-exec target logged to the host's home and named the local `ssh`'s pgid in its kill hint
+- Upstream: candidate (the background bash fixes: target pgid and the log under a target-visible folder)
+
+### Selection menu
+
+- Touches: `extensions/selection-menu/` (new: an `overlay` slot, the quote format in `quote.web.ts`, its test, README)
+- Why: Selecting text in a message should let you reply to exactly that part. A small menu with one item, Reply,
+  quotes the selection into that chat's composer (main or side chat), ending with its `#conversation/entry` source
+  link; a code-block selection is quoted as a fenced block. Desktop pointer only; Enter replies, Escape closes
+- Upstream: candidate (squashed on `give-back/selection-reply`, refined on fork draft PR #4; upstream PR awaits the
+  user's go)
 
 ### Composer autocomplete
 

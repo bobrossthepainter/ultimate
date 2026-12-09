@@ -28,7 +28,9 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { afterEach, expect, it } from 'vitest'
-import watchdog, { diagnose, RETRY_DELAYS_MS } from '../server.ts'
+import watchdog, { diagnose, RETRY_DELAYS_MS, WAKE_POLL_MS } from '../server.ts'
+import { createWake, SETTLE_MS, TICK_MS } from '../wake.ts'
+import { LEFT_OUT, REFUSAL_HINT } from '../refusal.ts'
 import { WatchdogApi } from '../api.ts'
 import { Messages } from '../../messages/api.ts'
 import { Standing, Subagents } from '../../subagents/api.ts'
@@ -107,7 +109,15 @@ async function fixture(
     onClose: () => {},
   } as unknown as Parameters<typeof subagents>[0]
   const backendForStop = subagents(subagentsHost)
-  const original = watchdog(host)
+  let tick = () => {}
+  const wake = createWake({
+    now: () => now,
+    every: (next) => {
+      tick = next
+      return () => {}
+    },
+  })
+  const original = watchdog(host, wake)
   const backend = {
     ...original,
     tasks: original.tasks!.map((registered) => {
@@ -285,10 +295,22 @@ async function fixture(
       harness = await Harness.open(storage, options, context)
       await open()
     },
+    /** Time passes while the host is awake: the wake ticker keeps ticking. */
     advance: (ms: number) => {
+      const end = now + ms
+      while (now < end) {
+        now = Math.min(end, now + TICK_MS)
+        tick()
+      }
+      harness.resume()
+    },
+    /** The host is suspended for `ms`: on resume, due timers fire before the wake ticker catches up. */
+    suspend: (ms: number) => {
       now += ms
       harness.resume()
     },
+    /** The wake ticker's first tick after a suspension. */
+    tick: () => tick(),
     now: () => now,
     sleeping: async () => {
       await until(async () => (await tasks()).some((task) => task.state.status === 'sleeping'))
@@ -562,6 +584,38 @@ it('backs off over four continuations, then reports once after all of them', asy
   )
   expect(new Set(requests).size).toBe(4)
 })
+
+it.each(['sent nothing', 'sent no first event'])(
+  'reports after the continuation stalls the same way (%s), naming the stall and the model',
+  async (wording) => {
+    const stall = `Model stream stalled: anthropic/claude-opus-5-5 ${wording} for 300 s`
+    const seen: string[] = []
+    const f = await fixture((transcript) => {
+      const text = inputText(transcript)
+      if (text !== 'fail' && !text.startsWith('Your previous run'))
+        return fauxAssistantMessage('ok')
+      seen.push(text)
+      return error(stall)
+    })
+    const branch = await f.conversation('Silent model')
+    await (await f.submit(branch, 'fail')).wait(context)
+    await f.sleeping()
+    f.advance(RETRY_DELAYS_MS[0])
+    await until(async () => (await f.entries()).length === 1)
+    await until(async () => (await f.tasks()).every((task) => task.state.status === 'terminal'))
+    expect(seen).toHaveLength(2)
+    expect((await f.entries())[0].data).toMatchObject({
+      conversation: branch,
+      error: stall,
+      retried: true,
+      hint: expect.stringMatching(
+        new RegExp(
+          `^anthropic/claude-opus-5-5 stalled twice in a row \\(${wording} for 300 s\\).*not a login problem`,
+        ),
+      ),
+    })
+  },
+)
 
 it('drops a pending continuation once the conversation ran again, even if that run failed too', async () => {
   const seen: string[] = []
@@ -946,6 +1000,35 @@ it('reports a broken login at once, with a hint to log in again and no retry', a
   expect(inputs.some((input) => input.requestId?.startsWith('watchdog-retry:'))).toBe(false)
 })
 
+it('leaves a refused message out of later requests, so the next unrelated turn is answered', async () => {
+  const sent: string[][] = []
+  const f = await fixture((transcript) => {
+    const texts = transcript.messages.flatMap((message) =>
+      message.role === 'user' && typeof message.content === 'string' ? [message.content] : [],
+    )
+    if (texts.some((text) => text.includes('[run failed]'))) return fauxAssistantMessage('ok')
+    sent.push(texts)
+    return texts.some((text) => text.includes('flagged'))
+      ? {
+          ...fauxAssistantMessage('', {
+            stopReason: 'error',
+            errorMessage: 'Cyber safeguards flagged this message.',
+          }),
+          rawStopReason: 'refusal',
+        }
+      : fauxAssistantMessage('ok')
+  })
+  const branch = await f.conversation('Refused')
+  await (await f.submit(branch, 'a flagged question')).wait(context)
+  await until(async () => (await f.entries()).length === 1)
+  expect((await f.entries())[0].data).toMatchObject({ retried: false, hint: REFUSAL_HINT })
+  expect(await f.entries(branch, 'watchdog.left-out')).toHaveLength(1)
+  await (await f.submit(branch, 'an unrelated question')).wait(context)
+  expect(sent.at(-1)).toContain('an unrelated question')
+  expect(sent.at(-1)).toContain(LEFT_OUT)
+  expect(sent.at(-1)!.some((text) => text.includes('flagged'))).toBe(false)
+})
+
 // Real errors from failed runs, and what the card's next step is.
 it.each([
   [
@@ -1021,21 +1104,37 @@ it.each([
     false,
     undefined,
   ],
+  // Five runs failed on an expired gateway credential; their cards showed only the raw 401 body.
+  [
+    `401 {"type":"error","error":{"type":"authentication_error","message":"Credential has expired. Generate a new one at https://gateway.example.com","code":"token_expired","param":null},"location":"proxy","log_level":"warn","description":"The proxy threw an 'AuthenticationError' error","reason":"Credential has expired. Generate a new one at https://gateway.example.com","details":null}`,
+    false,
+    'The faux credential expired, so every retry fails the same way: generate a new one at https://gateway.example.com, then resume this conversation with a message',
+  ],
+  [
+    '401 {"error":{"message":"Provided authentication token is expired.","code":"token_expired"}}',
+    false,
+    'The faux credential expired, so every retry fails the same way: log in to faux again (⌘K → Log in to a provider), then resume this conversation with a message',
+  ],
 ] as const)('diagnoses %s', (text, temporary, hint) => {
   const message = error(text)
   expect(diagnose(text, message)).toEqual(hint ? { hint, temporary } : { temporary })
 })
 
-it('prunes receipts.tasks entries at or below highWater while keeping active receipts above it', async () => {
-  const ReceiptsDoc = defineDoc<{ highWater?: number; tasks: Record<string, true> }>({
-    kind: 'watchdog.receipts',
-    version: 1,
-    scope: 'conversation',
-    history: 'latest',
-    fork: 'initial',
-    checkpointWhen: () => false,
-    initial: () => ({ tasks: {} }),
-  })
+const ReceiptsDoc = defineDoc<{
+  highWater?: number
+  tasks: Record<string, true>
+  pending?: Record<string, true>
+}>({
+  kind: 'watchdog.receipts',
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  checkpointWhen: () => false,
+  initial: () => ({ tasks: {} }),
+})
+
+it('advances the watermark past held tasks, tracking them in pending until they settle', async () => {
   const f = await fixture((transcript) => {
     if (inputText(transcript).startsWith('[run failed]')) return fauxAssistantMessage('ok')
     if (inputText(transcript) === 'fail') return error('boom')
@@ -1044,7 +1143,15 @@ it('prunes receipts.tasks entries at or below highWater while keeping active rec
       : fauxAssistantMessage([fauxToolCall('hold', {})], { stopReason: 'toolUse' })
   })
   const readReceipts = () => f.harness.snapshot(ReceiptsDoc, ROOT_CONVERSATION_ID, context)
+  const generationTask = async (id: ConversationId) =>
+    (
+      await f.harness.commit(
+        (tx) => tx.scanTasks({ conversationId: id, kind: 'pi.generation' }, 500),
+        context,
+      )
+    ).items[0]
 
+  // First failure runs and settles completely; reopen advances highWater past it and prunes its receipt.
   const first = await f.conversation('First')
   await (await f.submit(first, 'fail')).wait(context)
   await until(async () => (await f.entries()).length === 1)
@@ -1055,28 +1162,247 @@ it('prunes receipts.tasks entries at or below highWater while keeping active rec
   await f.harness.waitForIdle(context)
   expect((await readReceipts())!.tasks).toEqual({})
 
+  // A held older task no longer pins the watermark: reopen advances highWater past the newer failure and
+  // tracks the held task in pending instead, so the newer failure is reported exactly once across reopens.
   const blocker = await f.conversation('Blocker')
   await f.submit(blocker, 'hold')
   await until(async () => f.held())
+  const heldIds = (
+    await f.harness.commit((tx) => tx.scanTasks({ conversationId: blocker }, 500), context)
+  ).items.map((task) => String(task.id))
 
   const second = await f.conversation('Second')
   await (await f.submit(second, 'fail')).wait(context)
   await until(async () => (await f.entries()).length === 2)
-  const activeBeforeReopen = Object.keys((await readReceipts())!.tasks)
-  expect(activeBeforeReopen).toHaveLength(1)
+  await until(async () =>
+    (await f.harness.commit((tx) => tx.scanTasks({}, 500), context)).items.every(
+      (task) => task.conversationId === blocker || task.state.status === 'terminal',
+    ),
+  )
+  const failedTask = await generationTask(second)
+  expect(Object.keys((await readReceipts())!.tasks)).toEqual([String(failedTask.id)])
 
   await f.reopen()
   const duringHold = (await readReceipts())!
-  expect(Object.keys(duringHold.tasks)).toEqual(activeBeforeReopen)
-  expect(Number(activeBeforeReopen[0])).toBeGreaterThan(duringHold.highWater!)
+  expect(duringHold.tasks).toEqual({})
+  expect(Object.keys(duringHold.pending ?? {})).toEqual(heldIds)
+  expect(duringHold.highWater!).toBeGreaterThanOrEqual(failedTask.id)
   expect(await f.entries()).toHaveLength(2)
 
+  // Once the held task finishes, the next reopen clears it from pending.
   f.release()
   await f.harness.waitForIdle(context)
   await f.reopen()
   await f.harness.waitForIdle(context)
   const afterRelease = (await readReceipts())!
   expect(afterRelease.tasks).toEqual({})
-  expect(afterRelease.highWater!).toBeGreaterThanOrEqual(Number(activeBeforeReopen[0]))
+  expect(afterRelease.pending).toEqual({})
+  expect(afterRelease.highWater!).toBeGreaterThanOrEqual(failedTask.id)
   expect(await f.entries()).toHaveLength(2)
+})
+
+it('reports a held task that fails after a reopen exactly once', async () => {
+  const f = await fixture((transcript) => {
+    if (inputText(transcript).startsWith('[run failed]')) return fauxAssistantMessage('ok')
+    return transcript.messages.at(-1)?.role === 'toolResult'
+      ? error('boom')
+      : fauxAssistantMessage([fauxToolCall('hold', {})], { stopReason: 'toolUse' })
+  })
+  const readReceipts = () => f.harness.snapshot(ReceiptsDoc, ROOT_CONVERSATION_ID, context)
+
+  const blocker = await f.conversation('Blocker')
+  await f.submit(blocker, 'hold')
+  await until(async () => f.held())
+  // The reopen moves the held conversation's tasks below the watermark and into pending; only that
+  // lets the failure below, which the open scan will never see again, be reported at all.
+  await f.reopen()
+
+  await f.detach()
+  f.release()
+  await f.harness.waitForIdle(context)
+  expect(await f.entries()).toHaveLength(0)
+
+  await f.reopen()
+  await until(async () => (await f.entries()).length === 1)
+  await f.harness.waitForIdle(context)
+  await f.reopen()
+  await f.harness.waitForIdle(context)
+  expect(await f.entries()).toHaveLength(1)
+  expect((await readReceipts())!.pending).toEqual({})
+  expect(f.notices).toEqual([])
+})
+
+const continuations = async (f: Awaited<ReturnType<typeof fixture>>, id: ConversationId) =>
+  (await f.host.scanSubmissions({ conversationId: id }, 100, undefined, context)).items.filter(
+    (input) => input.requestId?.startsWith('watchdog-retry:'),
+  )
+const HOURS = 60 * 60_000
+
+it('holds a continuation that falls due while the host sleeps until it woke and settled, then sends it once', async () => {
+  const seen: string[] = []
+  const f = await fixture((transcript) => {
+    const text = inputText(transcript)
+    seen.push(text)
+    return text === 'fail' ? error(overloaded) : fauxAssistantMessage('recovered')
+  })
+  const branch = await f.conversation('Lid closed')
+  await (await f.submit(branch, 'fail')).wait(context)
+  await f.sleeping()
+  f.suspend(2 * HOURS)
+  await until(async () =>
+    (await f.tasks()).some(
+      (task) => task.state.status === 'sleeping' && task.state.until === f.now() + WAKE_POLL_MS,
+    ),
+  )
+  await f.harness.waitForIdle(context)
+  expect(seen).toEqual(['fail'])
+  f.tick()
+  f.advance(SETTLE_MS)
+  await f.harness.waitForIdle(context)
+  expect(seen).toEqual(['fail'])
+  f.advance(WAKE_POLL_MS)
+  await until(async () => seen.length === 2)
+  await until(async () => (await f.tasks()).every((task) => task.state.status === 'terminal'))
+  expect(seen[1]).toContain('Your previous run stopped with a provider error')
+  expect(await continuations(f, branch)).toHaveLength(1)
+  expect(await f.entries()).toHaveLength(0)
+})
+
+it('continues a run that failed while the host slept without counting it, and a repeated stall across the sleep does not stop it', async () => {
+  const stall = 'Model stream stalled: anthropic/claude-opus-5-5 sent nothing for 300 s'
+  const seen: string[] = []
+  const f = await fixture((transcript) => {
+    const text = inputText(transcript)
+    seen.push(text)
+    if (text === 'fail' || seen.length === 2) return error(stall)
+    return fauxAssistantMessage('recovered')
+  })
+  const branch = await f.conversation('Stalled in the dark')
+  f.suspend(3 * HOURS)
+  await (await f.submit(branch, 'fail')).wait(context)
+  await until(async () => (await f.tasks()).length === 1)
+  expect((await f.tasks())[0].input).toMatchObject({
+    retries: 0,
+    temporary: true,
+    cutOffBySleep: true,
+    error: stall,
+  })
+  expect((await f.tasks())[0].input).not.toHaveProperty('hint')
+  f.tick()
+  f.advance(SETTLE_MS)
+  f.advance(WAKE_POLL_MS)
+  await until(async () => seen.length === 2)
+  await until(async () => (await f.tasks()).length === 2)
+  const second = (await f.tasks()).find((task) => task.state.status !== 'terminal')!
+  expect(second.input).toMatchObject({ retries: 0, temporary: true, error: stall })
+  expect(second.input).not.toHaveProperty('cutOffBySleep')
+  f.advance(RETRY_DELAYS_MS[0])
+  await until(async () => seen.length === 3)
+  await until(async () => (await f.tasks()).every((task) => task.state.status === 'terminal'))
+  expect(await f.entries()).toHaveLength(0)
+  expect(await continuations(f, branch)).toHaveLength(2)
+})
+
+it('wakes a conversation whose report arrived while the host slept, once it woke', async () => {
+  const report = '[subagent 7 (scout) answered] The answer is 42.'
+  const transcripts: string[][] = []
+  const f = await fixture((transcript) => {
+    const texts = transcript.messages.flatMap((message) =>
+      message.role === 'user' && typeof message.content === 'string' ? [message.content] : [],
+    )
+    transcripts.push(texts)
+    return texts.at(-1) === report
+      ? error('Connection error.: getaddrinfo ENOTFOUND proxy.shopify.ai')
+      : fauxAssistantMessage('read the report')
+  })
+  const parent = await f.conversation('Coordinator')
+  f.suspend(HOURS)
+  await (await f.submit(parent, report)).wait(context)
+  await until(async () => (await f.tasks()).length === 1)
+  expect((await f.tasks())[0].input).toMatchObject({ cutOffBySleep: true })
+  // The next dark wake passes the continuation's deadline: still asleep, so nothing is sent.
+  f.suspend(30 * 60_000)
+  await until(async () =>
+    (await f.tasks()).some(
+      (task) => task.state.status === 'sleeping' && task.state.until === f.now() + WAKE_POLL_MS,
+    ),
+  )
+  expect(transcripts).toHaveLength(1)
+  f.tick()
+  f.advance(2 * WAKE_POLL_MS)
+  await until(async () => transcripts.length === 2)
+  await until(async () => (await f.tasks()).every((task) => task.state.status === 'terminal'))
+  expect(transcripts[1]).toContain(report)
+  expect(transcripts[1].at(-1)).toContain('Your previous run stopped with a provider error')
+  expect(await f.entries()).toHaveLength(0)
+})
+
+it('sends no continuation when the conversation ran again while the host slept', async () => {
+  const seen: string[] = []
+  const f = await fixture((transcript) => {
+    const text = inputText(transcript)
+    seen.push(text)
+    return text === 'fail' ? error(overloaded) : fauxAssistantMessage('ok')
+  })
+  const branch = await f.conversation('Resumed by hand')
+  await (await f.submit(branch, 'fail')).wait(context)
+  await f.sleeping()
+  f.suspend(2 * HOURS)
+  await until(async () =>
+    (await f.tasks()).some(
+      (task) => task.state.status === 'sleeping' && task.state.until === f.now() + WAKE_POLL_MS,
+    ),
+  )
+  f.tick()
+  await (await f.submit(branch, 'carry on')).wait(context)
+  f.advance(SETTLE_MS + WAKE_POLL_MS)
+  await until(async () => (await f.tasks()).every((task) => task.state.status === 'terminal'))
+  await f.harness.waitForIdle(context)
+  expect(seen).toEqual(['fail', 'carry on'])
+  expect(await continuations(f, branch)).toHaveLength(0)
+})
+
+it('subagent Stop cancels a continuation that waits for the host to wake', async () => {
+  const seen: string[] = []
+  const f = await fixture((transcript) => {
+    const text = inputText(transcript)
+    seen.push(text)
+    return text === 'fail' ? error(overloaded) : fauxAssistantMessage('ok')
+  })
+  const parent = await f.conversation('Coordinator')
+  const child = await f.conversation('Scout', parent)
+  await (await f.submit(child, 'fail')).wait(context)
+  await f.sleeping()
+  f.suspend(2 * HOURS)
+  await until(async () =>
+    (await f.tasks()).some(
+      (task) => task.state.status === 'sleeping' && task.state.until === f.now() + WAKE_POLL_MS,
+    ),
+  )
+  await f.stop(child, parent)
+  f.tick()
+  f.advance(SETTLE_MS + WAKE_POLL_MS)
+  await until(async () => (await f.tasks()).every((task) => task.state.status === 'terminal'))
+  await f.harness.waitForIdle(context)
+  expect(seen).toEqual(['fail'])
+  expect(await continuations(f, child)).toHaveLength(0)
+  expect(await f.entries(parent)).toHaveLength(0)
+})
+
+it('still reports a run with no model at once when it fails while the host sleeps', async () => {
+  const f = await fixture()
+  const branch = await f.conversation('No model in the dark')
+  await f.harness.commit(
+    (tx) => configure(tx, branch, { model: { provider: 'missing', modelId: 'missing' } }),
+    context,
+  )
+  f.suspend(HOURS)
+  await (await f.submit(branch, 'hello')).wait(context)
+  await until(async () => (await f.entries()).length === 1)
+  expect((await f.entries())[0].data).toMatchObject({
+    conversation: branch,
+    error: 'Model missing/missing is not available',
+    retried: false,
+  })
+  expect((await f.tasks())[0].input).not.toHaveProperty('cutOffBySleep')
 })

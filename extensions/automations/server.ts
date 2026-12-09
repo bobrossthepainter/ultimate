@@ -30,7 +30,7 @@ import { groupAlive } from '../../lib/process-group.ts'
 import { writeJson } from '../../lib/json-file.ts'
 import { SubagentsApi } from '../subagents/api.ts'
 import { MessagesApi } from '../messages/api.ts'
-import { WorkspacesApi } from '../workspaces/api.ts'
+import { Branches, WorkspacesApi } from '../workspaces/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { AutomationsApi, Hold } from './api.ts'
 import {
@@ -63,7 +63,7 @@ import type {
   Manifest,
   Subscriber,
 } from './types.shared.ts'
-import { isSlug, STANDING } from './types.shared.ts'
+import { isSlug, RUN_PROFILE, STANDING, THINKING } from './types.shared.ts'
 import { safeToRerun } from '../../lib/replay.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 export type { Automation, Run } from './types.shared.ts'
@@ -139,6 +139,7 @@ function backend(host: ExtensionHost) {
     projectDir,
     manifest,
     committedManifest,
+    profileOf,
     discover,
     snapshot,
     runPath,
@@ -198,13 +199,14 @@ function backend(host: ExtensionHost) {
         throw new Error(
           'slug must match ^[a-z][a-z0-9-]*$ (at most 63 characters) and not be an object key',
         )
-      const committed: Manifest = {
+      const committed: Manifest = manifest({
         name: required(args.name, 'name'),
         ask: required(args.ask, 'ask'),
         once: args.once ?? true,
         ...(args.secrets?.length ? { secrets: args.secrets } : {}),
-        to: args.to ?? '@ultimate',
-      }
+        to: args.to,
+        ...profileOf(args),
+      })!
       const path = join(projectDir(slug), MANIFEST)
       const existingOrInvalidManifest = await readFile(path, 'utf8').then(
         (text) => {
@@ -254,23 +256,36 @@ function backend(host: ExtensionHost) {
     if (
       args.action === 'update' &&
       sub.scope === 'project' &&
-      [args.name, args.ask, args.once, args.secrets].some((value) => value !== undefined)
+      [args.name, args.ask, args.once, args.secrets, ...RUN_PROFILE.map((key) => args[key])].some(
+        (value) => value !== undefined,
+      )
     ) {
       const script = sub.script!
       prepared.previousAsk = script.ask
       prepared.previousOnce = script.once
+      const changed = (key: (typeof RUN_PROFILE)[number]) =>
+        args[key] === undefined ? sub[key] : args[key] || undefined
+      const reachesNoOne =
+        !changed('prompt') &&
+        !(args.subscribers ?? sub.subscribers).length &&
+        (args.subscribers || script.to)
+      if (reachesNoOne) throw new Error('At least one of prompt or subscribers is required')
       await writeJson(
         join(projectDir(id), MANIFEST),
-        committedManifest({
-          name: args.name?.trim() ?? sub.name,
-          ask: args.ask?.trim() ?? script.ask,
-          once: args.once ?? script.once,
-          ...((args.secrets ?? script.secrets)?.length
-            ? { secrets: args.secrets ?? script.secrets }
-            : {}),
-          to: script.to ?? '@ultimate',
-        }),
+        committedManifest(
+          manifest({
+            name: args.name?.trim() ?? sub.name,
+            ask: args.ask?.trim() ?? script.ask,
+            once: args.once ?? script.once,
+            ...((args.secrets ?? script.secrets)?.length
+              ? { secrets: args.secrets ?? script.secrets }
+              : {}),
+            to: script.to,
+            ...Object.fromEntries(RUN_PROFILE.map((key) => [key, changed(key)])),
+          })!,
+        ),
       )
+      await discover()
     }
     if ((args.action === 'resume' || args.action === 'run') && sub.script) {
       try {
@@ -326,7 +341,8 @@ function backend(host: ExtensionHost) {
           sub.name === m.name &&
           sub.script!.ask === m.ask &&
           sub.script!.once === m.once &&
-          sub.script!.to === m.to
+          sub.script!.to === m.to &&
+          JSON.stringify(profileOf(sub)) === JSON.stringify(profileOf(m))
         if (
           !matchesThisCreatesManifest ||
           sub.script!.state !== 'stopped' ||
@@ -340,7 +356,7 @@ function backend(host: ExtensionHost) {
             ...(prepared.subscribers ?? (args.prompt || !caller ? [] : [caller])),
           ]),
         ]
-        Object.assign(sub, runProfile, {
+        Object.assign(sub, {
           enabled: true,
           updatedAt: Date.now(),
           subscribers,
@@ -532,9 +548,10 @@ function backend(host: ExtensionHost) {
       return {}
     }
     if (args.action === 'events') return {}
+    const subscribers =
+      args.action === 'update' && args.subscribers ? await resolveAll(args.subscribers) : undefined
     const prepared: Prepared = await prepareScript(args, caller)
-    if (args.action === 'update' && args.subscribers)
-      prepared.subscribers = await resolveAll(args.subscribers)
+    if (subscribers) prepared.subscribers = subscribers
     const condition =
       args.condition ??
       (args.action === 'resume'
@@ -836,6 +853,7 @@ export default function automations(host: ExtensionHost) {
   host.need(SubagentsApi)
   host.need(MessagesApi)
   host.need(WorkspacesApi)
+  host.want(Branches)
   host.want(Hold)
   host.need(ConversationsApi)
   const api = backend(host)
@@ -880,6 +898,7 @@ export default function automations(host: ExtensionHost) {
     await api.open()
     opened.defer(api.trigger.close)
     await api.trigger.open()
+    opened.defer(api.settleRunsWhenTheyAnswer())
   })
   return defineExtension({
     name: 'automations',
@@ -922,7 +941,7 @@ export default function automations(host: ExtensionHost) {
         ),
         executionMode: SUBSCRIBERS_IN_CALL_ORDER,
         description:
-          'Automate background work: one trigger (schedule, ask, event or condition) and one or both actions (prompt, subscribers: #id|@name). create {name, trigger, prompt?, subscribers?, key?, …}; with neither action the caller subscribes. To be reminded or woken, subscribe (cheap); add a prompt only when fresh work must run (a whole agent turn every fire). schedule: cron "0 9 * * 1-5" Europe/Vienna, at <ISO time>, in 30m, every 15m. ask: a watcher writes a supervised script that fires on stdout FIRE (tokens only for setup and repair); once defaults to true, so the first FIRE finishes it: pass once:false to keep watching. event {name,where?}: action events lists them. condition {metric:"context",of:"@name"|"#id",above}. list; these take {id}: update, pause, resume, run, runs, log, abort {runId}, escalate {reason}, subscribe/unsubscribe {to?}, delete. Details: extensions/automations/README.md in the Ultimate clone.',
+          'Automate background work: one trigger (schedule, ask, event or condition) and one or both actions (prompt, subscribers: #id|@name). create {name, trigger, prompt?, subscribers?, key?, …}; with neither action the caller subscribes. To be reminded or woken, subscribe (cheap); add a prompt only when fresh work must run (a whole agent turn every fire). More than 6 fires within an hour pause it (a fire counts when it starts a run or the automation has subscribers), so fire on a finish, stall or failure, not on every step. schedule: cron "0 9 * * 1-5" Europe/Vienna, at <ISO time>, in 30m, every 15m. ask: a watcher writes a supervised script that fires on stdout FIRE (tokens only for setup and repair); once defaults to true, so the first FIRE finishes it: pass once:false to keep watching. event {name,where?}: action events lists them. condition {metric:"context",of:"@name"|"#id",above}. list; these take {id}: update, pause, resume, run, runs, log, abort {runId}, escalate {reason}, subscribe/unsubscribe {to?}, delete. Details: extensions/automations/README.md in the Ultimate clone.',
         parameters: obj({
           action: strEnum(operations),
           id: opt(str()),
@@ -949,9 +968,7 @@ export default function automations(host: ExtensionHost) {
           prompt: opt(str()),
           agent: opt(str()),
           model: opt(obj({ provider: str(), modelId: str() })),
-          thinking: opt(
-            strEnum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const),
-          ),
+          thinking: opt(strEnum(THINKING)),
           subscribers: opt(arr(union([int({ minimum: 1 }), str()]))),
           scope: opt(strEnum(['user', 'project'])),
           slug: opt(str()),

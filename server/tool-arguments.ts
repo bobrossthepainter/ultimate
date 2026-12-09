@@ -133,6 +133,7 @@ const SAFE_MODEL_ERROR_CODES = new Set([
   'revoked',
   'overloaded',
   'timeout',
+  'stalled',
   'aborted',
   'quota',
   'unavailable',
@@ -147,6 +148,7 @@ export function classify(stopReason: string, message = '') {
   const parts = [stopReason]
   const status = /^\s*([45]\d\d)\b|\b(?:status|http)[\s:=]*([45]\d\d)\b/i.exec(message)
   if (status) parts.push(status[1] ?? status[2])
+  if (/\btimed out\b/i.test(message)) parts.push('timeout')
   for (const word of message.split(/[^A-Za-z_]+/)) {
     const code = SAFE_MODEL_ERROR_CODES.has(word)
       ? word
@@ -248,7 +250,7 @@ export function guardStream(
             controller.abort()
             const call = event.partial.content[event.contentIndex]
             const name = call?.type === 'toolCall' ? `${call.name} ` : ''
-            // Pi upstream: @earendil-works/pi-ai@1.7.0 src/utils/retry.ts — RETRYABLE_PROVIDER_ERROR_PATTERN decides which errors a generation retries. Drop when Pi Durable lets a stream mark its error retryable.
+            // Pi upstream: @earendil-works/pi-ai@1.8.0 src/utils/retry.ts — RETRYABLE_PROVIDER_ERROR_PATTERN decides which errors a generation retries. Drop when Pi Durable lets a stream mark its error retryable.
             const errorMessage = `Aborted degenerate tool-call arguments: ${name}arguments contain more than ${MAX_WHITESPACE_RUN} whitespace characters in a row; you can retry your request`
             fail(errorMessage)
             return

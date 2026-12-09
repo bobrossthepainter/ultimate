@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
-import { mkdir, rm } from 'node:fs/promises'
+import { createWriteStream, existsSync } from 'node:fs'
+import { mkdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { BACKGROUND_CONTEXT, withCancel } from '@earendil-works/chord/context'
 import { bool, obj, opt, str } from '@earendil-works/pi-schema'
@@ -18,12 +18,15 @@ import type { ConversationId, TaskId, Tx } from '@earendil-works/pi-durable'
 import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { implementAction } from '../../lib/actions.ts'
 import { formatAgo, formatDuration } from '../../lib/format.shared.ts'
+import { logTail } from '../../lib/log-tail.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { watchSteer } from '../../lib/steer.ts'
+import { debounce } from '../../lib/timers.shared.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { Exec } from '../exec/api.ts'
 import type { ExecService } from '../exec/api.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
+import { PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Profile } from '../subagents/api.ts'
 import { testCommand } from './matcher.ts'
@@ -50,8 +53,19 @@ type Joined = {
   status?: Result['status']
 }
 
+async function clearPending(tx: Tx, task: TaskId, waiters: ConversationId[]) {
+  const { pending } = await tx.doc(PendingWork, ROOT_CONVERSATION_ID)
+  for (const id of waiters) {
+    const work = pending[id]
+    if (!work) continue
+    delete work[String(task)]
+    if (!Object.keys(work).length) delete pending[id]
+  }
+}
+
 const recentPasses = 100
 const recentOverrides = 200
+const defaultIdleTimeoutSeconds = 600
 const failureLine = /^\s*(FAIL|×|✗|✖)\s(?!failing tests:)/
 
 const Runs = defineDoc<{ runs: Record<string, Joined> }>({
@@ -92,12 +106,30 @@ export const actions = {
 
 const runsInBackground =
   'It runs in the background, survives a restart and delivers the result as your next input (`wait: true` waits until a steer).'
-const refusal = ({ matched, alone }: { matched: string; alone: boolean }) =>
+const refusal = (command: string, { matched, alone }: { matched: string; alone: boolean }) =>
   alone
-    ? `Run tests with the \`test\` tool: \`test { command: ${JSON.stringify(matched)} }\`. ${runsInBackground} To run it in bash yourself, pass \`testReason: "<why>"\` on this bash call.`
+    ? `Run tests with the \`test\` tool: \`test { command: ${JSON.stringify(command.trim())} }\`. ${runsInBackground} To run it in bash yourself, pass \`testReason: "<why>"\` on this bash call.`
     : `This command runs tests (\`${matched}\`). Run the test command alone with the \`test\` tool, in your working directory; for a package elsewhere use the package manager's own flag (\`pnpm --dir app test\`, \`pnpm -C app test\`). ${runsInBackground} To run this compound command in bash, pass \`testReason: "<why>"\` on this bash call.`
 const notAlone =
-  "`test` runs one test command in your working directory; for a package elsewhere use the package manager's own flag (`pnpm --dir app test`), or run the compound command in bash with `testReason`."
+  "`test` runs one test command in your working directory, or after `cd <checkout> &&` in a Git checkout inside the project; for a package elsewhere use the package manager's own flag (`pnpm --dir app test`), or run the compound command in bash with `testReason`."
+
+async function checkoutIn(run: ExecService['run'], dir: string, roots: string[]) {
+  const real = await realpath(dir).catch(() => '')
+  const top =
+    real &&
+    (await run(real, 'git', ['rev-parse', '--show-toplevel'], { timeout: 30000 }).then(
+      ({ stdout }) => stdout.trim(),
+      () => '',
+    ))
+  for (const root of roots) {
+    const path = relative(await realpath(root), real)
+    if (top && top === real && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path))
+      return real
+  }
+  throw new Error(
+    `\`cd ${dir}\` must name the top of a Git checkout inside ${roots.join(' or ')}; for a package in your checkout use the package manager's own flag (\`pnpm --dir app test\`), or run it in bash with \`testReason\`.`,
+  )
+}
 
 async function snapshot(run: ExecService['run'], cwd: string) {
   const index = join(tmpdir(), `ultimate-tester-${randomUUID()}.index`)
@@ -166,7 +198,10 @@ const content = (result: Result) => {
 }
 
 export default function tester(
-  host: Pick<ExtensionHost, 'harness' | 'home' | 'need' | 'notice' | 'onOpen' | 'projectSettings'>,
+  host: Pick<
+    ExtensionHost,
+    'harness' | 'home' | 'need' | 'notice' | 'onOpen' | 'projectRoot' | 'projectSettings'
+  >,
 ) {
   const exec = host.need(Exec)
   const directory = join(host.home, 'tester')
@@ -185,9 +220,18 @@ export default function tester(
     return false
   }
 
-  async function runTests(run: string, command: string, cwd: string, signal: AbortSignal) {
-    const log = join(directory, `${run}.log`)
-    const started = performance.now()
+  const logOf = (run: string) => join(directory, `${run}.log`)
+
+  async function runTests(
+    run: string,
+    command: string,
+    cwd: string,
+    signal: AbortSignal,
+    idleMs: number,
+  ): Promise<Omit<Result, 'ms' | 'note'> & { notes: (string | undefined)[] }> {
+    const log = logOf(run)
+    const idle = new AbortController()
+    const silent = debounce(idleMs, () => idle.abort())
     let logFailed: string | undefined
     const logError = (error: unknown) => {
       logFailed ??= `Writing the log ${log} failed: ${error instanceof Error ? error.message : String(error)}`
@@ -196,12 +240,16 @@ export default function tester(
     let partial = ''
     const failed = new Set<string>()
     let exitCode = 1
+    const again = existsSync(log)
+      ? 'Ultimate restarted during the run; the command ran again from the start.'
+      : undefined
     try {
       await mkdir(directory, { recursive: true })
       const out = createWriteStream(log)
       out.on('error', logError)
       const closed = new Promise<void>((done) => out.once('close', done))
       const onOutput = (text: string) => {
+        silent()
         if (!logFailed) out.write(text)
         tail = (tail + text).slice(-8000)
         const lines = (partial + text).split('\n')
@@ -211,12 +259,13 @@ export default function tester(
           if (failureLine.test(plain)) failed.add(plain.slice(0, 300))
         }
       }
+      silent()
       try {
         exitCode = (
           await runGroup('/bin/bash', shell(command), {
             cwd,
             pidFile: join(directory, `${process.pid}-${run}.pid`),
-            signal,
+            signal: AbortSignal.any([signal, idle.signal]),
             onOutput,
             start: exec.start,
           })
@@ -225,6 +274,7 @@ export default function tester(
         signal.throwIfAborted()
         onOutput(`\n${String(error)}\n`)
       } finally {
+        silent.cancel()
         out.end()
         await closed
       }
@@ -232,19 +282,21 @@ export default function tester(
       signal.throwIfAborted()
       logError(error)
     }
+    const stalled = idle.signal.aborted
+      ? `Stopped: no output for ${formatDuration(idleMs)}. A suite that is quiet longer sets tester.idleTimeout (seconds) in .ultimate/settings.json.`
+      : undefined
     const lastLines = tail.trimEnd().split('\n').slice(-20).join('\n').slice(-4000)
     return {
       run,
       command,
       cwd,
-      status: exitCode === 0 && !logFailed ? 'passed' : 'failed',
+      status: exitCode === 0 && !logFailed && !stalled ? 'passed' : 'failed',
       exitCode,
       log,
       failed: [...failed].slice(0, 20),
       tail: logFailed ? `${lastLines}\n${logFailed}`.trim() : lastLines,
-      ms: Math.round(performance.now() - started),
-      ...(logFailed ? { note: logFailed } : {}),
-    } satisfies Result
+      notes: [again, stalled, logFailed],
+    }
   }
 
   type Input = {
@@ -315,12 +367,17 @@ export default function tester(
       },
       run: async (task, runtime, context) => {
         const { input } = task
-        const result = await runTests(
+        const idleTimeout = (
+          (await host.projectSettings()).tester as { idleTimeout?: unknown } | undefined
+        )?.idleTimeout
+        const { notes: ran, ...measured } = await runTests(
           String(runtime.taskId),
           input.command,
           input.cwd,
           runtime.signal,
+          (typeof idleTimeout === 'number' ? idleTimeout : defaultIdleTimeoutSeconds) * 1000,
         )
+        const result: Result = { ...measured, ms: Date.now() - task.startedAt! }
         const after =
           result.status === 'passed'
             ? await snapshot(exec.run, input.cwd).then(
@@ -331,7 +388,7 @@ export default function tester(
         const unchanged = after === input.tree
         const notes = [
           task.state.checkpoint.note,
-          result.note,
+          ...ran,
           result.status === 'passed' && !unchanged
             ? 'Not cached: files changed during the run.'
             : undefined,
@@ -388,6 +445,7 @@ export default function tester(
               if (!saved) return
               saved.delivered = [...(saved.delivered ?? []), waiter]
               saved.status = result.status
+              await clearPending(tx, runtime.taskId, [waiter])
             }, context)
           }
           let joinedMeanwhile = false
@@ -406,7 +464,11 @@ export default function tester(
     abort: (task, runtime, context) =>
       runtime.commit(async (tx) => {
         const runs = await tx.doc(Runs, ROOT_CONVERSATION_ID)
-        if (runs.runs[task.input.key]?.task === runtime.taskId) delete runs.runs[task.input.key]
+        const saved = runs.runs[task.input.key]
+        if (saved?.task === runtime.taskId) {
+          await clearPending(tx, runtime.taskId, saved.waiters)
+          delete runs.runs[task.input.key]
+        }
         return { status: 'terminal', outcome: { status: 'aborted' } } as const
       }, context),
   })
@@ -420,15 +482,20 @@ export default function tester(
       wait: opt(bool({ description: 'Block until the run ends or a steering message arrives' })),
     }),
     async execute({ command: raw, wait }, api, context) {
-      const command = raw.trim()
-      const asked = testCommand(command)
+      const asked = testCommand(raw.trim())
       if (!asked)
         throw new Error(
-          `\`test\` runs only test commands (pnpm test, vitest, vp test, node --test, node scripts/test.ts); run \`${command}\` with bash.`,
+          `\`test\` runs only test commands (pnpm test, vitest, vp test, node --test, node scripts/test.ts); run \`${raw.trim()}\` with bash.`,
         )
       if (!asked.alone) throw new Error(notAlone)
       if (!api.env) throw new Error('No execution environment is configured')
-      const { cwd } = api.env
+      const command = asked.dir === undefined ? raw.trim() : asked.matched
+      const cwd =
+        asked.dir === undefined
+          ? api.env.cwd
+          : await checkoutIn(exec.run, resolve(api.env.cwd, asked.dir), [
+              ...new Set([host.projectRoot, api.env.cwd]),
+            ])
       const { tree, commit, prefix } = await snapshot(exec.run, cwd).catch((error: unknown) => {
         throw new Error(
           `\`test\` keys its runs by a Git snapshot of ${cwd}, which failed (${String(error).slice(0, 300)}); outside a Git checkout with a commit, run it in bash with testReason.`,
@@ -442,9 +509,16 @@ export default function tester(
       const me = api.conversationId
       const { task, joined } = await api.commit(async (tx) => {
         const runs = await tx.doc(Runs, ROOT_CONVERSATION_ID)
+        const recordPending = async (id: TaskId) => {
+          const { pending } = await tx.doc(PendingWork, ROOT_CONVERSATION_ID)
+          pending[me] = { ...pending[me], [String(id)]: 'test' }
+        }
         const found = runs.runs[key]
         if (found && (await tx.task(found.task))?.state.status !== 'terminal') {
-          if (!found.waiters.includes(me)) found.waiters.push(me)
+          if (!found.waiters.includes(me)) {
+            found.waiters.push(me)
+            await recordPending(found.task)
+          }
           return { task: found.task, joined: true }
         }
         const id = await tx.createTask(
@@ -457,6 +531,7 @@ export default function tester(
           },
         )
         runs.runs[key] = { task: id, waiters: [me] }
+        await recordPending(id)
         return { task: id, joined: false }
       }, context)
       const text = (line: string) => ({
@@ -487,10 +562,18 @@ export default function tester(
         : entry?.task === task && entry.delivered?.includes(me)
           ? entry.status
           : undefined
+      if (status) return text(`Finished: ${status}, the result follows`)
+      const log = logOf(String(task))
+      const tail = await logTail(log)
       return text(
-        status
-          ? `Finished: ${status}, the result follows`
-          : 'Released by a steer; the result arrives as an input when the run ends',
+        [
+          record?.startedAt === undefined
+            ? `Test run ${task} has not started yet: ${command}`
+            : `Test run ${task} is still running (${formatDuration(Date.now() - record.startedAt)} so far): ${command}`,
+          `Log: ${log}`,
+          tail ? `Last lines:\n${tail}` : '(no output yet)',
+          'Its result arrives as your next input when it ends.',
+        ].join('\n'),
       )
     },
   })
@@ -519,7 +602,7 @@ export default function tester(
               testReason?: string
             }
             const matched = testCommand(args.command)
-            if (matched && !testReason?.trim()) throw new Error(refusal(matched))
+            if (matched && !testReason?.trim()) throw new Error(refusal(args.command, matched))
             if (matched && testReason) {
               const profile = await api.snapshot(Profile, api.conversationId, context)
               await api.commit(async (tx) => {

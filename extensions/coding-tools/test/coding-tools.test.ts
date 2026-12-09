@@ -19,13 +19,15 @@ import { skillHints } from '../skill-hints.ts'
 import { context } from '../../../server/harness.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { projectSkills } from '../../../server/skills.ts'
-import { apis, temp } from '../../../test/helpers.ts'
+import { settled } from '../../../lib/errors.shared.ts'
+import { apis, temp, until } from '../../../test/helpers.ts'
 
 afterEach(() => vi.unstubAllEnvs())
 
 const inertHost = {
   ...apis(),
   home: '',
+  workHome: '',
   userHome: '/home/someone',
   harness: undefined as never,
   images: undefined as never,
@@ -42,7 +44,7 @@ it('uses a 600-second default tripwire and leaves explicit timeouts unchanged', 
     .mockRejectedValue(new Error('Command timed out after 600 seconds'))
   const wrapper = codingTools({
     ...inertHost,
-    home: tmpdir(),
+    workHome: tmpdir(),
     emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
   }).wraps!.find((wrap) => wrap.kind === 'tool' && wrap.tool === 'bash')!
   if (wrapper.kind !== 'tool') throw new Error('Missing bash wrapper')
@@ -104,13 +106,65 @@ it('refuses the secret store however the path is written', async () => {
     await expect(read.execute({ path }, api, context)).rejects.toThrow('Secrets panel')
 })
 
+it('answers a URL with the tool that fetches it, not a missing file', async () => {
+  const read = codingTools({
+    ...inertHost,
+    userHome: '/home/someone',
+    emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
+  }).tools!.find((tool) => tool.name === 'read')!
+  const api = { env: new NodeExecutionEnv({ cwd: '/home/someone' }) } as unknown as ToolExecutionApi
+  await expect(read.execute({ path: 'https://example.com/doc.md' }, api, context)).rejects.toThrow(
+    'https://example.com/doc.md is a URL: read opens local files only. Fetch it with web_fetch',
+  )
+})
+
+it('reads a file that a parallel edit is writing only once the edit is done', async () => {
+  const cwd = await temp('ultimate-read-during-edit-')
+  const file = join(cwd, 'styles.css')
+  await writeFile(file, Array.from({ length: 2000 }, (_, i) => `line ${i + 1}`).join('\n'))
+  let release!: () => void
+  const written = new Promise<void>((resolve) => (release = resolve))
+  let truncated = false
+  class TruncateFirstEnv extends NodeExecutionEnv {
+    override async writeFile(path: string, content: string, writeContext: typeof context) {
+      await writeFile(path, '')
+      truncated = true
+      await written
+      return super.writeFile(path, content, writeContext)
+    }
+  }
+  const tools = codingTools({
+    ...inertHost,
+    emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
+  }).tools!
+  const api = { env: new TruncateFirstEnv({ cwd }) } as unknown as ToolExecutionApi
+  const edit = tools
+    .find((tool) => tool.name === 'edit')!
+    .execute(
+      { path: 'styles.css', edits: [{ oldText: 'line 1\n', newText: 'line one\n' }] },
+      api,
+      context,
+    )
+  await until(() => truncated)
+  const read = tools
+    .find((tool) => tool.name === 'read')!
+    .execute({ path: 'styles.css', offset: 1500, limit: 1 }, api, context)
+  const turns = async () => {
+    for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate)
+  }
+  await Promise.race([settled(read), turns()])
+  release()
+  await edit
+  expect(JSON.stringify((await read).output)).toContain('line 1500')
+})
+
 it('reads an image past the 2000 px limit shrunk to fit, keeping its aspect ratio', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ultimate-read-'))
   try {
     await writeFile(join(dir, 'wide.png'), png(3000, 30))
     const read = codingTools({
       ...inertHost,
-      home: dir,
+      workHome: dir,
       images: await createNodePhotonImages({ worker: false }),
       emit: vi.fn<ExtensionHost['emit']>() as ExtensionHost['emit'],
     }).tools!.find((tool) => tool.name === 'read')!

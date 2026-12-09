@@ -37,7 +37,7 @@ Only inside codemode. The prompt lists the helpers; their full signatures are he
 ```ts
 declare const ultimate: {
   /** Current machine, process, persistence, resources and build identity. */
-  system(): Promise<unknown>
+  system(options?: { project?: string; machine?: string }): Promise<unknown>
   /** Project folders, JSON conversation summaries and URLs of running instances. */
   projects(): Promise<unknown[]>
   /** Durable UI state of the root conversation: what the user is looking at. */
@@ -85,7 +85,7 @@ declare const ultimate: {
   >
   /** The calls of one trace nested under their parents (`children`), in start order. */
   traceTree(traceId: string, options?: { project?: string; machine?: string }): Promise<unknown[]>
-  /** All stored conversations: id, owner, and for listed ones title, label, cwd, busy, inputAt and concluded. chapter reads another chapter read-only (not with project); cross-chapter links are written <chapter>#123. */
+  /** All stored conversations: id, owner, and for listed ones title, label, cwd, busy, inputAt and concluded. Live rows also give `underway`: own work, owned subagents or queued background results at any depth. chapter reads another chapter read-only (not with project); cross-chapter links are written <chapter>#123. */
   conversations(options?: {
     project?: string
     machine?: string
@@ -172,7 +172,9 @@ declare const ultimate: {
 - `ultimate.conversations()`, `entries(id, options)` and `search(text, options)`. Entries are compact (1000 raw entries
   of a busy conversation were 7.5 MB, its text 30 KB): message text whole, long tool results kept at start and end
   (where an exit code is), arguments and non-`pi.*` data cut, no thinking or usage; `full: true` returns stored
-  records. `search` returns hits with about 200 characters around the match instead. Limits default to 100 and are
+  records. `entries` resolves to the array itself, newest first (filter it directly, no `.entries` field), and a
+  compact `data`, when present, is a JSON string cut at 500 characters: don't parse it; read with `full: true` to get
+  `data` as the stored object. `search` returns hits with about 200 characters around the match instead. Limits default to 100 and are
   clamped to 1–1000; page `entries` with the oldest returned id as the exclusive `before`.
 - `ultimate.trace(query)` and `traceTree(id)`: recorded service, action, reactor, tool and model calls.
 - `ultimate.doc(kind, conversationId?, options?)`: an exported document or `pi.agent`/`pi.inbox`/`pi.live`/`pi.usage`.
@@ -185,7 +187,7 @@ activity. Unknown names list the chapters; `chapter` and `project` cannot be com
 
 ### Other projects
 
-`conversations`, `entries`, `search`, `trace`, `traceTree` and `doc` take `{ project, machine? }` and then read that
+`system`, `conversations`, `entries`, `search`, `trace`, `traceTree` and `doc` take `{ project, machine? }` and then read that
 project, read-only; `doc` there reads conversation 1 unless one is named. `project` is a name (`my-app`) or a key
 (`github.com/acme/my-app`), case-insensitive. Only a running instance answers, found in this order:
 

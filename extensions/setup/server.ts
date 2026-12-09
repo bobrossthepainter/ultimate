@@ -21,7 +21,7 @@ import { isolatable } from '../../lib/git.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
-import { readSecret, secretMetadata } from '../../lib/secrets.ts'
+import { readSecret, readStore, validName } from '../../lib/secrets.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Exec } from '../exec/api.ts'
@@ -173,16 +173,24 @@ async function providersArea(host: AreaHost): Promise<SetupIssue | undefined> {
   const failing = providers.filter((provider) => provider.state === 'failing')
   if (failing.length) {
     const billingCannotBeFixedByLogin = failing.every((provider) => provider.cause === 'billing')
+    const noLoginError = failing.every((provider) => provider.cause === 'transient')
+    const renewals = failing.every((provider) => provider.renew)
+      ? [...new Set(failing.map((provider) => provider.renew))]
+      : []
     return {
       area: 'Providers',
       status: 'warn',
       summary: failing
         .map((provider) => `${provider.provider} ✗ ${provider.error ?? 'failed'}`)
         .join(' · '),
-      impact: billingCannotBeFixedByLogin
-        ? 'It refused calls for payment: the account hit a credit or spending limit. Add credits or raise the limit with the provider.'
-        : 'Its login was refused, or its calls kept failing on this machine.',
-      ...(billingCannotBeFixedByLogin
+      impact: renewals.length
+        ? `Its credential expired. Generate a new one at ${renewals.join(' and ')}, then resume the failed conversations with a message.`
+        : billingCannotBeFixedByLogin
+          ? 'It refused calls for payment: the account hit a credit or spending limit. Add credits or raise the limit with the provider.'
+          : noLoginError
+            ? 'Its calls kept failing or stalling on this machine, with no login error. Switch to another model, or wait for the provider to recover.'
+            : 'Its login was refused, or its calls kept failing on this machine.',
+      ...(renewals.length || billingCannotBeFixedByLogin || noLoginError
         ? {}
         : { fix: { label: 'Log in again', command: 'auth.login' } }),
     }
@@ -195,7 +203,8 @@ async function providersArea(host: AreaHost): Promise<SetupIssue | undefined> {
 }
 
 async function secretsArea(host: AreaHost): Promise<SetupIssue[]> {
-  const set = new Set((await secretMetadata(host.userHome)).map((secret) => secret.name))
+  const { secrets, invalid } = await readStore(host.userHome)
+  const set = new Set(Object.keys(secrets))
   const chosen = new Map<string, string[]>()
   const optional = new Map<string, string[]>()
   for (const extension of host.extensions()) {
@@ -206,9 +215,16 @@ async function secretsArea(host: AreaHost): Promise<SetupIssue[]> {
         missing.set(name, [...(missing.get(name) ?? []), extension.name])
   }
   for (const name of chosen.keys()) optional.delete(name)
-  if (!chosen.size && !optional.size) return [{ area: 'Secrets', status: 'ok', summary: 'all set' }]
+  const issues: SetupIssue[] = Object.entries(invalid).map(([name, impact]) => ({
+    area: 'Secrets',
+    status: 'warn',
+    summary: `${JSON.stringify(name)} unreadable in ~/.ultimate/secrets.json`,
+    impact,
+    ...(validName(name) ? { fix: { label: 'Set again', secret: name } } : {}),
+  }))
+  if (!chosen.size && !optional.size && !issues.length)
+    return [{ area: 'Secrets', status: 'ok', summary: 'all set' }]
   const users = (missing: Map<string, string[]>) => [...new Set([...missing.values()].flat())]
-  const issues: SetupIssue[] = []
   if (chosen.size) {
     const names = [...chosen.keys()]
     issues.push({
@@ -509,7 +525,7 @@ export default function setup(host: ExtensionHost) {
           cache.issues = await check(host).catch(meansNone)
           cache.at = Date.now()
         },
-        // Pi upstream: @earendil-works/pi-durable@1.7.0 — patched transactional beforeInput hook.
+        // Pi upstream: @earendil-works/pi-durable@1.8.0 — patched transactional beforeInput hook.
         beforeInput: async function cachePreservingInputNote(_input, { tx, conversationId }) {
           const standing = await tx.doc(Standing, ROOT_CONVERSATION_ID)
           if (standing.ultimate !== conversationId) return undefined

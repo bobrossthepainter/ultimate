@@ -133,7 +133,15 @@ export const actions = { ping: async () => 'pong', revoke: async () => { remove(
     }
     expect(await wire('/api/models', 'owner', { host: 'unknown.example:5799' })).toBe(403)
     expect(await wire('/api/models', 'owner', { origin: 'https://evil.example' })).toBe(403)
-    expect((await fetch(server.url + '/api/models')).status).toBe(200)
+    const policy = async () => {
+      const response = await fetch(server.url)
+      expect(response.status).toBe(200)
+      await response.text()
+      return response.headers.get('Content-Security-Policy')
+    }
+    const loopback =
+      "frame-ancestors 'self' http://127.0.0.1:* http://localhost:* http://*.localhost:*"
+    expect(await policy()).toBe(`${loopback} https://rog.example.ts.net:*`)
     expect(
       await wire(
         '/api/extensions/access/actions/ping',
@@ -184,7 +192,6 @@ export const actions = { ping: async () => 'pong', revoke: async () => { remove(
       expect(await wire('/', 'other', navigation)).toBe(403)
       expect(await wire('/', 'owner', { ...navigation, origin: 'https://evil.example' })).toBe(403)
       expect(await wire('/', 'owner', navigation, 'POST')).toBe(403)
-      expect(await wire('/', 'owner', { ...navigation, 'sec-fetch-dest': 'iframe' })).toBe(403)
       expect(await wire('/', 'owner', { origin: '', 'sec-fetch-site': site })).toBe(403)
       // Navigation metadata cannot turn API, SSE, assets or other paths into documents.
       for (const path of ['/api/models', '/api/events', '/assets/index.js', '/other'])
@@ -196,6 +203,7 @@ export const actions = { ping: async () => 'pong', revoke: async () => { remove(
     expect(await wire('/api/models', 'owner', { 'sec-fetch-site': 'none' })).toBe(200)
     await until(() => server.system.current().access.origins.includes(origin))
     expect(await wire('/api/extensions/access/actions/revoke', 'owner', {}, 'POST')).toBe(200)
+    expect(await policy()).toBe(loopback)
     expect(await wire('/api/models')).toBe(403)
     for (const site of ['cross-site', 'same-site'])
       expect(
@@ -291,24 +299,19 @@ export const actions = { state: async () => state }`
 
   it('ignores late notices from disposed facets without losing the replacement’s notices', async () => {
     const source = `import { defineExtension } from '@earendil-works/pi-durable'
-export let raise
 export default host => {
-  raise = message => host.notice(message)
+  globalThis.lateNoticeRaise = message => host.notice(message)
   return defineExtension({ name: 'late-notice' })
 }`
+    const raised = () =>
+      (globalThis as { lateNoticeRaise?: (message: string) => void }).lateNoticeRaise!
     const { server, options } = await fixture(false, { 'late-notice': source })
     const path = join(options.ultimateRoot, 'extensions/late-notice/server.ts')
-    const previous = (await server.vite.ssrLoadModule(path)).raise as (message: string) => void
-    const initial = server.extensions.info().find((entry) => entry.name === 'late-notice')!
-      .server!.loadedAt
+    const previous = raised()
     await writeFile(path, source + '\n')
-    await until(
-      () =>
-        server.extensions.info().find((entry) => entry.name === 'late-notice')!.server!.loadedAt !==
-        initial,
-    )
+    await until(() => raised() !== previous)
     expect(() => previous('retired notice')).not.toThrow()
-    const current = (await server.vite.ssrLoadModule(path)).raise as (message: string) => void
+    const current = raised()
     current('current notice')
     expect(await server.extensions.info.diagnostics()).toContain('current notice')
     expect(await server.extensions.info.diagnostics()).not.toContain('retired notice')
@@ -568,14 +571,14 @@ export default host => { host.resource('cleanup.process',()=>{
         kind: 'prompt',
         entry: (await placed.status(context)).entry,
         length: 13,
-        device: 'phone safari',
+        device: 'phone safari on ios',
       },
       {
         conversation: 1,
         kind: 'follow-up',
         submission: queued.submissionId,
         length: 5,
-        device: 'phone safari',
+        device: 'phone safari on ios',
       },
     ])
     expect(JSON.stringify(events)).not.toContain('secret')
@@ -583,13 +586,18 @@ export default host => { host.resource('cleanup.process',()=>{
   })
   it('places each typed input with the login of the person who typed it, queued or not', async () => {
     const origin = 'https://rog.example.ts.net:5799'
-    const { server } = await fixture(false, {
+    const { server, options } = await fixture(false, {
       access: `import { defineExtension } from '@earendil-works/pi-durable'
 export default host => {
   host.access.allow({ origin: '${origin}', verify: async ({ headers }) => ({ login: headers['tailscale-user-login'] }) })
   return defineExtension({ name: 'access' })
 }`,
     })
+    await mkdir(join(options.ultimateRoot, 'skills', 'ship'), { recursive: true })
+    await writeFile(
+      join(options.ultimateRoot, 'skills', 'ship', 'SKILL.md'),
+      '---\nname: ship\ndescription: Ship it.\n---\n\nShip the build.',
+    )
     server.host.faux!.setResponses([held, fauxAssistantMessage('Answered')])
     const submit = (text: string, login?: string, whenBusy?: string, source?: string) =>
       new Promise<number>((resolve, reject) => {
@@ -628,6 +636,7 @@ export default host => {
     )
     expect((await post(server, '/api/conversations/1/abort')).status).toBe(200)
     expect(await submit('next')).toBe(202)
+    expect(await submit('/skill:ship to staging', undefined, 'followUp')).toBe(202)
     await until(
       async () =>
         (await server.harness.snapshot(LiveDoc, server.root.id, context))?.run === undefined,
@@ -664,13 +673,20 @@ export default host => {
         ? [[entry.model[0].content, entry.data]]
         : [],
     )
+    const desktop = { device: 'desktop other' }
     expect(inputs).toEqual([
-      ['from alice', { login: 'alice@example.com' }],
-      ['steer from bob', { login: 'bob@example.com' }],
-      ['follow-up from loopback', undefined],
-      ['follow-up from alice', { login: 'alice@example.com' }],
+      ['from alice', { ...desktop, login: 'alice@example.com' }],
+      ['steer from bob', { ...desktop, login: 'bob@example.com' }],
+      ['follow-up from loopback', desktop],
+      ['follow-up from alice', { ...desktop, login: 'alice@example.com' }],
       ['follow-up by an agent', undefined],
-      ['next', undefined],
+      ['next', desktop],
+      [
+        expect.stringMatching(
+          /^<skill name="ship"[\s\S]*Ship the build\.\n<\/skill>\n\nto staging$/,
+        ),
+        { ...desktop, typed: '/skill:ship to staging' },
+      ],
     ])
   })
   it('orders live-added sections and tools deterministically across reopen', async () => {

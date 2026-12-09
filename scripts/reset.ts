@@ -129,9 +129,9 @@ export async function apply(p: Plan) {
   }
 }
 
-async function unlanded(home: string, project: string) {
+async function unlanded(workHome: string, project: string) {
   const dirty: string[] = []
-  const worktrees = join(home, 'worktrees')
+  const worktrees = join(workHome, 'worktrees')
   if (existsSync(worktrees))
     for (const name of await readdir(worktrees)) {
       const path = join(worktrees, name)
@@ -173,7 +173,7 @@ async function main() {
   const project = await realpath(positionals[0] ?? process.env.INIT_CWD ?? process.cwd())
   const home = process.env.ULTIMATE_HOME || projectHome(project, user)
   const p = await plan(home, join(user, '.ultimate', 'backups'))
-  const work = await unlanded(home, project)
+  const work = await unlanded(process.env.ULTIMATE_WORK_HOME || home, project)
 
   console.log(`Reset ${project}\n  home   ${home}\n  backup ${p.backup}\n`)
   if (p.resumes) console.log('Finishing an interrupted reset into the same backup.')

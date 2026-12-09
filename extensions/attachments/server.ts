@@ -29,9 +29,9 @@ export async function sweep(home: string, now = Date.now()) {
   }
 }
 
-export default function attachments(host: Pick<ExtensionHost, 'home' | 'onOpen' | 'notice'>) {
+export default function attachments(host: Pick<ExtensionHost, 'workHome' | 'onOpen' | 'notice'>) {
   host.onOpen(async () => {
-    await sweep(host.home).catch((error: unknown) => {
+    await sweep(host.workHome).catch((error: unknown) => {
       host.notice(`Attachments cleanup failed: ${String(error)}`)
     })
   })
@@ -46,7 +46,10 @@ export const actions = {
     const bytes = Buffer.from(data, 'base64')
     if (bytes.byteLength > MAX_FILE_BYTES_FOR_12_MB_ACTION)
       throw new Error(`Files up to ${MAX_FILE_BYTES_FOR_12_MB_ACTION / 1024 / 1024} MB attach`)
-    const dir = join(uploadsOutsideCheckout(host.home), `${Date.now()}-${randomUUID().slice(0, 8)}`)
+    const dir = join(
+      uploadsOutsideCheckout(host.workHome),
+      `${Date.now()}-${randomUUID().slice(0, 8)}`,
+    )
     await mkdir(dir, { recursive: true })
     const path = join(dir, safeName(name))
     await writeFile(path, bytes)

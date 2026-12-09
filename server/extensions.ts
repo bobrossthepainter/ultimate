@@ -41,7 +41,7 @@ import type { TraceReader } from './trace.ts'
 import type { Api, Catalogue } from '../shared/extension-api.ts'
 import { inExtensionTests } from '../shared/extension-api.ts'
 import { secretMetadata } from '../lib/secrets.ts'
-import { ChangedEvent } from '../shared/events.ts'
+import { ChangedEvent, writerOf } from '../shared/events.ts'
 import type { Device, UiSource } from '../shared/events.ts'
 import { inProcess, isMissing, meansNone } from '../lib/errors.shared.ts'
 import { closeOnWatchError } from '../lib/watch.ts'
@@ -52,6 +52,7 @@ export type ExtensionHost = Pick<
   | 'projectRoot'
   | 'userHome'
   | 'home'
+  | 'workHome'
   | 'modelRuntime'
   | 'settings'
   | 'build'
@@ -99,6 +100,7 @@ export type ExtensionHost = Pick<
   metadata: typeof Metadata
 } & EventHost
 export type Opener = (opened: AsyncDisposableStack) => Promise<void>
+export type TeardownStep = (step: string) => void
 export type Watch = (attach: (watcher: ViteDevServer['watcher']) => () => void) => () => void
 export async function loadExtensions(
   vite: ViteDevServer,
@@ -354,6 +356,20 @@ export async function loadExtensions(
     })()
     await current.ending
   }
+  const endOpens = async (step: TeardownStep) => {
+    const ending = new Map(
+      [...openRuns.keys()].map((callback) => [callback, openers.get(callback) ?? 'a removed one']),
+    )
+    const report = () => step(`ending the open runs of ${[...new Set(ending.values())].join(', ')}`)
+    if (ending.size) report()
+    await Promise.all(
+      [...ending.keys()].map(async (callback) => {
+        await endOpen(callback)
+        ending.delete(callback)
+        if (ending.size) report()
+      }),
+    )
+  }
   const loadErrorListeners = new Set<(name: string, error: string) => void>()
   const beforeLoad = new Set<() => Promise<void>>()
   async function preparationError() {
@@ -426,6 +442,7 @@ export async function loadExtensions(
         host: facetHosts.get(name)!,
         conversationId,
         ...(device ? { device } : {}),
+        ...(device && by.source === 'person' ? { writer: writerOf(device) } : {}),
         by,
         uiChanged: async (tx, change) => {
           const data = uiChange(by, { ...change, conversation: conversationId })
@@ -475,6 +492,7 @@ export async function loadExtensions(
     projectRoot: host.projectRoot,
     userHome: host.userHome,
     home: host.home,
+    workHome: host.workHome,
     modelRuntime: host.modelRuntime,
     settings: host.settings,
     build: host.build,
@@ -1011,19 +1029,26 @@ export async function loadExtensions(
           }
       await Promise.all([...openers.keys()].map(runOpener))
     },
-    async released() {
+    async released(step: TeardownStep = () => {}) {
       open = false
+      step('waiting for extension reloads')
       await chain
-      await Promise.all([...openRuns.keys()].map(endOpen))
+      await endOpens(step)
       trace.close()
     },
     stopWatching,
-    async close() {
+    async close(step: TeardownStep = () => {}) {
       stopWatching()
+      step('waiting for extension reloads')
       await chain
+      step('cleaning up extensions')
       for (const facetHost of subscriptions.keys()) await cleanUp(facetHost)
-      for (const facetHost of subscriptions.keys()) await dispose(facetHost)
-      await Promise.all([...openRuns.keys()].map(endOpen))
+      for (const facetHost of subscriptions.keys()) {
+        step(`disposing ${extensionOf(facetHost) ?? 'a replaced extension'}`)
+        await dispose(facetHost)
+      }
+      await endOpens(step)
+      step('cleaning up process resources')
       const results = await Promise.allSettled([...cleanups].map(async (cleanup) => cleanup()))
       for (const result of results)
         if (result.status === 'rejected')

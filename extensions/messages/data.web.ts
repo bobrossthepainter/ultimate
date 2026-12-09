@@ -3,13 +3,13 @@ import { formatTime } from '@/sdk/format.ts'
 import { waitsOn } from '../../lib/waits.web.ts'
 import type { Wait, WaitFacts } from '../../lib/waits.web.ts'
 import type { EntryRecord, ConversationId } from '@earendil-works/pi-durable'
-import { isOpen, isOwed, openQuestion } from '../../lib/message-state.shared.ts'
+import { closedWord, isOpen, isOwed, openQuestion } from '../../lib/message-state.shared.ts'
 import type { MessagesData, Message, Remote } from './refs.ts'
 import { MessageEntry, NoteEntry, ReplyEntry } from '../entries/refs.ts'
 import { LanderReportEntry } from '../workspaces/refs.ts'
 import { ASK } from './ask.shared.ts'
 
-export { isOpen, isOwed, openQuestion }
+export { closedWord, isOpen, isOwed, openQuestion }
 
 export const remoteLabel = (remote: Pick<Remote, 'project' | 'machine'>) =>
   `@ultimate@${remote.project} on ${remote.machine}`
@@ -19,6 +19,8 @@ export function answeredMessages(messages: Message[], conversation: Conversation
 }
 
 export const emptyMessages: MessagesData = { messages: [], next: 1 }
+
+type MessageLog = Pick<MessagesData, 'messages'>
 
 export const waitingOnUser = (log: MessagesData) => log.messages.filter(openQuestion).length
 
@@ -41,7 +43,7 @@ type Conversation = {
 
 export function conversationWait(
   conversation: Conversation,
-  log: MessagesData,
+  log: MessageLog,
   automations?: WaitFacts['automations'],
 ) {
   return waitsOn(conversation.id, {
@@ -56,14 +58,14 @@ export function conversationWait(
 
 export function conversationState(
   conversation: Conversation,
-  log: MessagesData,
+  log: MessageLog,
   automations?: WaitFacts['automations'],
 ): ConversationState {
   const { id, kind, runState } = conversation
   if (conversation.parked) return 'paused'
   const userActionTakesPriority =
     kind === 'primary'
-      ? waitingOnUser(log) > 0
+      ? log.messages.some(openQuestion)
       : kind === 'other' && log.messages.some((m) => m.from === id && openQuestion(m))
   if (userActionTakesPriority) return 'waits'
   const wait = conversationWait(conversation, log, automations)
@@ -129,6 +131,7 @@ const hiddenUncountedCompactKinds = new Set([
   'plan.note',
   'questions.asked',
   'questions.answers',
+  'watchdog.left-out',
 ])
 
 const agentTrafficKinds = new Set([
@@ -167,7 +170,17 @@ export function backgroundRow({
   return false
 }
 
-const routedTo = (messages: readonly Message[], entry: EntryRecord) =>
+export function reportOf(messages: readonly Message[], entry: EntryRecord) {
+  const answer = entry.model?.[0]
+  if (answer?.role !== 'assistant' || answer.stopReason !== 'stop') return undefined
+  const content = answer.content
+  const isText = (block: (typeof content)[number]) => block.type === 'text' && !!block.text.trim()
+  const between = content.slice(content.findIndex(isText), content.findLastIndex(isText) + 1)
+  if (!between.length || between.some((block) => block.type !== 'text')) return undefined
+  return routedTo(messages, entry)[0]
+}
+
+export const routedTo = (messages: readonly Message[], entry: EntryRecord) =>
   messages.filter((m) => m.from === entry.conversationId && m.routed === entry.id)
 
 export function threadRow(
@@ -279,7 +292,7 @@ export function messageStatus(message: Message) {
   if (message.state === 'failed') return 'failed'
   if (message.state === 'stopped') return 'stopped'
   if (message.state === 'answered') return 'answered'
-  if (message.state === 'dismissed') return 'dismissed'
+  if (message.state === 'dismissed') return closedWord(message) ?? 'dismissed'
   if (isOpen(message)) return message.to === 'user' ? 'yours' : 'waiting'
   if (message.state === 'sent') return 'sending'
   return message.re === undefined ? 'one-way' : 'reply'
@@ -293,7 +306,7 @@ export function outgoingState(message: Message | undefined, toUser: boolean, run
   if (message.state === 'failed') return 'failed'
   if (message.state === 'stopped') return 'stopped by the user'
   if (message.state === 'answered') return 'answered'
-  if (message.state === 'dismissed') return 'dismissed'
+  if (message.state === 'dismissed') return closedWord(message) ?? 'dismissed'
   if (message.state === 'sent') return 'sending'
   if (!message.reply) return 'delivered'
   return toUser ? 'awaiting your reply' : 'awaiting reply'

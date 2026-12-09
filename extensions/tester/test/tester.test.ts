@@ -31,8 +31,28 @@ it('matches test runners wherever they run in a command, alone only as one plain
     'node --test a.mjs',
     'node scripts/test.ts affected',
     'CI=1 timeout 600 pnpm test',
+    'pnpm vitest run',
+    'pnpm exec vitest run x.test.ts',
+    'npx vitest',
+    'yarn vitest run',
+    'bunx vitest',
+    'env -u WATCH_REPORT_DEPENDENCIES npx vitest run a.test.ts',
   ])
     expect(testCommand(command)).toEqual(alone(command))
+  expect(
+    testCommand('cd "/my-app/v2/web app" && env -u WATCH_REPORT_DEPENDENCIES npx vitest run x'),
+  ).toEqual({
+    matched: 'env -u WATCH_REPORT_DEPENDENCIES npx vitest run x',
+    alone: true,
+    dir: '/my-app/v2/web app',
+  })
+  for (const command of [
+    'cd app; npm test',
+    'cd $HOME && npm test',
+    'cd a b && npm test',
+    'CDPATH=group cd app && npm test',
+  ])
+    expect(testCommand(command)).toMatchObject({ matched: 'npm test', alone: false })
   expect(testCommand('cd app && timeout 60 npm run test:e2e -- a | tail')).toEqual({
     matched: 'timeout 60 npm run test:e2e -- a',
     alone: false,
@@ -49,6 +69,7 @@ it('matches test runners wherever they run in a command, alone only as one plain
     'echo pnpm test',
     'rg "pnpm test" docs',
     'npm run build',
+    'pnpm vite build',
     'node server.ts',
   ])
     expect(testCommand(command)).toBeUndefined()
@@ -67,6 +88,7 @@ it('refuses a test command in bash, and runs it with testReason, logging the rea
     need: (() => ({})) as ExtensionHost['need'],
     notice: () => {},
     onOpen: () => {},
+    projectRoot: cwd,
     projectSettings: async () => ({}),
   }
   const shell = createBashTool()
@@ -115,10 +137,13 @@ it('refuses a test command in bash, and runs it with testReason, logging the rea
       isError: false,
       text: 'ran {"command":"echo pnpm test"}',
     })
-    const compound = await bash({ command: 'cd app && pnpm test' })
+    const compound = await bash({ command: 'pnpm test && ls' })
     expect(compound.text).toContain('Run the test command alone with the `test` tool')
     expect(compound.text).toContain('pnpm --dir app test')
     expect(compound.text).not.toContain('test { command:')
+    expect((await bash({ command: 'cd app && pnpm test' })).text).toContain(
+      'test { command: "cd app && pnpm test" }',
+    )
     const ran = await bash({ command: 'pnpm test', testReason: 'checking the refusal' })
     expect(ran).toEqual({ isError: false, text: 'ran {"command":"pnpm test"}' })
     const rows = await actions.overrides(null, { host } as unknown as ActionContext)

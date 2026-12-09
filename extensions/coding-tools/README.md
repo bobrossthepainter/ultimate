@@ -10,6 +10,14 @@ The events commit on their own right after the bash call, with its trace context
 
 Pi's coding tools and how the transcript shows them: `read` as a numbered, highlighted excerpt; `write` with its size and content; `edit` as a unified diff with old and new line numbers; `bash` as a terminal with streamed output, exit status, and duration. `bash-command.ts` parses the command with [unbash](https://github.com/webpro-nl/unbash) (display only): the card stays collapsed once finished (open while running or failed) and its header condenses the command to its programs: pipes as arrows, list operators between steps, repeats folded (`sed ×2 · rg → head`), a heredoc's target file, and a literal leading `cd` as the directory on the right. Expanded, each step gets a highlighted row and every heredoc body is highlighted by its target file or interpreter. Unparsable commands stay raw.
 
+`read`, `edit` and `write` calls on one file take turns in this process (`inFileTurn` in `server.ts`), in the order
+their paths resolve: Pi runs a round's calls in parallel, and its edit and write empty the file before writing it, so a
+`read` sent beside an `edit` of the same file used to see an empty file ("Offset 785 is beyond end of file (1 lines
+total)"). Pi's own queue orders only `edit` and `write`; `bash` and other processes take no turn.
+
+A `read` of an `http://` or `https://` path fails at once with a hint to fetch it with `web_fetch` or `curl`: Pi would
+resolve it under the working directory and fail with `ENOENT: <cwd>/https:/…`.
+
 Bash calls without `timeout` have a 600-second tripwire ceiling. `ULTIMATE_BASH_TIMEOUT` overrides that default
 in seconds and is read at each call; it must be positive and finite. A tripwire timeout stops the process and reports
 how to request a longer explicit timeout. Explicit timeouts retain Pi's ordinary timeout error.
@@ -23,7 +31,8 @@ an `install` or `migrate` word) is refused with a hint to split it, so a steer c
 
 A bash call with `background: true` (dev servers, watchers) starts the command in its own process group through
 the exec service's `start` (where the working directory lives) and returns at once with the group id, a log of its output and `kill -- -<pgid>`.
-The pid file and log live in `<home>/background/<conversation>/`, named after the Ultimate process that started them.
+The pid and command files live in `<home>/background/<conversation>/`, on this machine only; the log lives in `<work home>/background/<conversation>/` (`ULTIMATE_WORK_HOME`, the home by default), where the command runs. All are named after the Ultimate process that started them.
+On a non-local target the shell first prints `ultimate-pgid:$$`, its group's id there, which the result's `kill -- -<pgid>` names instead of the local `ssh`'s; Ultimate itself stops the local holder, which stops the remote group. There the work home must be on the same target, else the call refuses.
 After spawning, the call commits a check that the conversation and its owners are not concluded, together with the
 group's entry in the root's `coding-tools.background` document (`BackgroundGroups` in `api.ts`) and the event
 `coding-tools.background-started`; a concluded conversation or a failed commit stops the new group at once. The

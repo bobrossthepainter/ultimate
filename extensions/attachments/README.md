@@ -5,7 +5,7 @@ Attachments: a file attached in the composer that is not an inline image (a PDF,
 - **Upload.** The composer's paperclip, paste and drop hand such a file to the `upload` action (`{ name, data: base64 }`
   → `{ path }`) as soon as it is attached; files up to 8 MB attach, what fits the 12 MB action request. It works from
   any device that reaches the UI, a phone over the tailnet included.
-- **Storage.** `<home>/attachments/<ms>-<id>/<name>`: the project's home, outside every checkout, so a file never
+- **Storage.** `<work home>/attachments/<ms>-<id>/<name>`: the project's home, outside every checkout, so a file never
   blocks a landing. The name keeps only its last segment, without control characters or backticks.
 - **Retention.** Each time the harness opens, folders older than 30 days are deleted. A message that referenced one
   keeps its chip, dimmed, noting the file was removed.

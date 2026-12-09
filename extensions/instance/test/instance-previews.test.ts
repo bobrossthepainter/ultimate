@@ -21,6 +21,7 @@ import { prepareHarness } from '../../../server/harness.ts'
 import { saveDefinition } from '../../../lib/agents.ts'
 import { writeFamilies } from '../../../lib/families-settings.ts'
 import { writeJson } from '../../../lib/json-file.ts'
+import { until } from '../../../test/helpers.ts'
 import { at, label } from '../links.web.ts'
 import type { PreviewsService } from '../../conversations/api.ts'
 
@@ -84,6 +85,7 @@ it('isolates preview cloud environment and host identity', () => {
     ULTIMATE_PORT: '4747',
     ULTIMATE_NO_OPEN: '0',
     ULTIMATE_INSTANCE_OWNER: '111',
+    ULTIMATE_PREVIEW_PARENT_ORIGINS: '["http://127.0.0.1:1111"]',
     ULTIMATE_CLOUD_URL: 'wss://parent.example/sync',
     ULTIMATE_CLOUD_TOKEN: 'parent-token',
     ULTIMATE_CLOUD_MACHINE: 'parent-machine',
@@ -94,6 +96,7 @@ it('isolates preview cloud environment and host identity', () => {
     project: '/preview/project',
     userHome: '/preview/user',
     ownerPid: 222,
+    parentOrigins: ['http://127.0.0.1:4747', 'https://parent.example:4747'],
   })
   expect(child).not.toHaveProperty('ULTIMATE_CLOUD_URL')
   expect(child).not.toHaveProperty('ULTIMATE_CLOUD_TOKEN')
@@ -108,6 +111,7 @@ it('isolates preview cloud environment and host identity', () => {
     ULTIMATE_PORT: '0',
     ULTIMATE_NO_OPEN: '1',
     ULTIMATE_INSTANCE_OWNER: '222',
+    ULTIMATE_PREVIEW_PARENT_ORIGINS: '["http://127.0.0.1:4747","https://parent.example:4747"]',
   })
   expect(parent).toEqual(before)
 })
@@ -170,9 +174,11 @@ it("refreshes a preview's model catalogs into its own copy of the user's cache",
     },
   })
   await modelRuntime.refresh({ providers: ['catalog'], allowNetwork: false })
+  const store = join(copy, '.ultimate/models-store.json')
+  await until(async () => (await readFile(store, 'utf8')).includes('catalog'))
 
   expect(await readFile(join(pi, 'models-store.json'), 'utf8')).toBe(live)
-  expect(JSON.parse(await readFile(join(copy, '.ultimate/models-store.json'), 'utf8'))).toEqual({
+  expect(JSON.parse(await readFile(store, 'utf8'))).toEqual({
     kept: { models: [], checkedAt: 1 },
     catalog: { models: [], checkedAt: 2 },
   })

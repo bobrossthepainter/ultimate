@@ -4,15 +4,22 @@ Runs an agent's tests as a durable background run and delivers the result as its
 
 `test { command, wait? }` takes one test command (`pnpm|npm|yarn|bun test`, `test:*`, `run test[:*]`, `vitest`,
 `vp test`, `node --test`, `node scripts/test.ts`), optionally behind `timeout`/`env`-style wrappers or `VAR=x`
-assignments, with no `&&`, `;`, pipes, redirects or substitutions; anything else is refused with what to do instead. It starts a
-`tester.run` task on the root, which runs the command in the caller's working directory in its own process group
+assignments, with no `&&`, `;`, pipes, redirects or substitutions; anything else is refused with what to do instead. One
+`cd <dir> && ` in front is accepted when `<dir>` is the top of a Git checkout inside the project folder or the caller's
+working directory, such as a nested repository the project ignores; the command then runs and is keyed there. It starts a
+`tester.run` task on the root, which runs the command in the caller's working directory (or that checkout) in its own process group
 (pid files in `<home>/tester/`, swept on open) and writes its output to `<home>/tester/<run>.log`. A restart reruns
 the command; each waiting conversation still gets the result exactly once.
 
 The result is a `tester.result` input (`whenBusy: 'steer'`, one per run and conversation): passed or failed, the
 exit code, the log path, up to 20 failing test lines and the log's last lines. Concluded conversations get nothing.
-Without `wait` the tool returns at once. With `wait: true` it blocks until the run ends or a steering message
-arrives, then returns one line; the result still comes as the input.
+Its `ms` counts from the run's first start, so it matches the run card; when a restart ran the command again, a note
+says so. Without `wait` the tool returns at once. With `wait: true` it blocks until the run ends or a steering
+message arrives; a run still going then returns its id, time so far, log path and last lines, and the result still
+comes as the input.
+
+A run that prints nothing for 10 minutes is stopped and fails with a note; set `tester.idleTimeout` (seconds) in the
+project's `.ultimate/settings.json` for a suite that is quiet longer.
 
 An identical request while a run is going joins it as another waiter (`tester.runs` on the root, by key); different
 keys run in parallel.

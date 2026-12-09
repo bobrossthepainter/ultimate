@@ -10,6 +10,7 @@ import {
   api,
   cn,
   errorMessage,
+  formatKeys,
   registerShortcut,
   ROOT,
   useShortcut,
@@ -24,7 +25,7 @@ import {
 import { deadline } from '../../lib/timers.shared.ts'
 import type { Cancel } from '../../lib/timers.shared.ts'
 import { MessagesDoc } from '../messages/refs.ts'
-import { keyCard, openQuestions, waitsOnUser } from './open.web.ts'
+import { answerable, keyCard, openQuestions, waitsOnUser } from './open.web.ts'
 import type { Message } from './open.web.ts'
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { QuestionItem } from './question.solid.tsx'
@@ -66,7 +67,7 @@ type CardProps = {
 
 export function MessageQuestions(props: CardProps) {
   return (
-    <Show when={waitsOnUser(props.message) && props.message.id} keyed>
+    <Show when={answerable(props.message) && props.message.id} keyed>
       {(id) => <AnswerCard {...props} id={id} />}
     </Show>
   )
@@ -117,7 +118,7 @@ function AnswerCard(props: CardProps & { id: number }) {
     }
   }
   const Actions = (controls: { disabled: boolean; class?: string }) => (
-    <>
+    <Show when={waitsOnUser(props.message)}>
       <Show when={props.withActions !== false}>
         <Provided point={CardActions} input={{ message: props.message }} last />
       </Show>
@@ -135,7 +136,7 @@ function AnswerCard(props: CardProps & { id: number }) {
       >
         Dismiss
       </Button>
-    </>
+    </Show>
   )
   const alert = () => (
     <Show when={error()}>
@@ -298,7 +299,8 @@ function AnswerCard(props: CardProps & { id: number }) {
     const focused = document.activeElement
     return (
       !root.closest('[data-receded]') &&
-      (!focused || root.contains(focused) || !focused.closest('[data-questions-card], button, a'))
+      !focused?.closest('a, [data-href]') &&
+      (!focused || root.contains(focused) || !focused.closest('[data-questions-card], button'))
     )
   }
   const answering = () => keyed() && !locked() && reachable()
@@ -478,6 +480,7 @@ function AnswerCard(props: CardProps & { id: number }) {
             minimal
             name={`the note to message ${props.id}`}
             onKeyDown={(event) => {
+              if (event.key === 'Enter') return !event.metaKey && !event.ctrlKey
               if (event.key !== 'Escape') return false
               event.preventDefault()
               event.currentTarget.blur()
@@ -523,9 +526,17 @@ function AnswerCard(props: CardProps & { id: number }) {
                 <Key>↵</Key>
                 {beforeLast() ? 'next' : 'send'}
               </span>
-              <Show when={!note()}>
+              <Show
+                when={note()}
+                fallback={
+                  <span class="flex items-center gap-1">
+                    <Key>/</Key> note
+                  </span>
+                }
+              >
                 <span class="flex items-center gap-1">
-                  <Key>/</Key> note
+                  <For each={formatKeys('mod+enter')}>{(key) => <Key>{key}</Key>}</For> send from
+                  note
                 </span>
               </Show>
               <Show when={questions()[current()] && word(current())}>

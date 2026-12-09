@@ -6,7 +6,7 @@ import type {
 } from '@earendil-works/pi-durable'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm } from 'node:fs/promises'
+import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
@@ -15,6 +15,7 @@ import type { Context } from '@earendil-works/chord/context'
 import { withAbortSignal } from '@earendil-works/chord/context'
 import { defineTask, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { debounce, deadline } from '../../lib/timers.shared.ts'
+import { slowGitTimeoutMs } from '../../lib/git.ts'
 import { overshadowed, retriedLater } from '../../lib/errors.shared.ts'
 import { needsRestart as restartNeeded } from '../../lib/layers.ts'
 import { formatDuration } from '../../lib/format.shared.ts'
@@ -116,6 +117,7 @@ const starterLine = (
 type Host = Pick<
   ExtensionHost,
   | 'home'
+  | 'workHome'
   | 'ultimateRoot'
   | 'harness'
   | 'projectSettings'
@@ -143,18 +145,22 @@ export const limitsFor = (check: Check, limits: CheckLimits): CheckLimits =>
 const vitestFailureLine = /^\s*(FAIL|×|✗)\s/
 
 export const checkPids = (home: string) => join(home, 'lander-checks')
-export const sweepChecks = async (home: string) => {
+export const sweepChecks = async (home: string, workHome: string) => {
   const isResumedProcessCheck = (name: string) => name.startsWith(`${process.pid}-`)
   await sweepPidFiles(checkPids(home), isResumedProcessCheck)
-  const names = await readdir(checkTemp(home)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return []
-    throw error
-  })
-  for (const name of names)
-    if (!name.startsWith(`${process.pid}-`))
-      await rm(join(checkTemp(home), name), { recursive: true, force: true })
+  for (const temp of [checkTemp(home, workHome, true), checkTemp(home, workHome, false)]) {
+    const found = await lstat(temp).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (!found?.isDirectory()) continue
+    for (const name of await readdir(temp))
+      if (/^\d+-/.test(name) && !isResumedProcessCheck(name))
+        await rm(join(temp, name), { recursive: true, force: true })
+  }
 }
-export const checkTemp = (home: string) => join(tmpdir(), `ultimate-lander-${landerHash(home)}`)
+export const checkTemp = (home: string, workHome: string, local: boolean) =>
+  local ? join(tmpdir(), `ultimate-lander-${landerHash(home)}`) : join(workHome, 'lander-tmp')
 
 export async function runLanderCheck(
   exec: ExecService,
@@ -296,7 +302,9 @@ const failure = (error: unknown) => {
     .slice(-3000)
 }
 const remote = (exec: ExecService, cwd: string, signal: AbortSignal, ...args: string[]) =>
-  exec.git({ cwd, signal, timeout: 300000 }, ...args)
+  exec.git({ cwd, signal, timeout: slowGitTimeoutMs }, ...args)
+const rewriteTree = (exec: ExecService, cwd: string, ...args: string[]) =>
+  exec.git({ cwd, timeout: slowGitTimeoutMs }, ...args)
 
 type CheckedIntegration = {
   base: string
@@ -368,15 +376,15 @@ export function createLander(
   async function resetTrackedIntegration(source: string, tip: string) {
     const path = await landerCheckout(
       exec,
-      host.home,
+      host.workHome,
       source,
       await host.projectSettings(),
       serializeSourceWrites,
       tip,
     )
-    await exec.git(path, 'reset', '--hard', '-q')
-    await exec.git(path, 'checkout', '-q', '--detach', '--force', tip)
-    await exec.git(path, 'clean', '-fdq')
+    await rewriteTree(exec, path, 'reset', '--hard', '-q')
+    await rewriteTree(exec, path, 'checkout', '-q', '--detach', '--force', tip)
+    await rewriteTree(exec, path, 'clean', '-fdq')
     return path
   }
 
@@ -632,12 +640,13 @@ export function createLander(
                 hint: string,
               ) => {
                 try {
-                  await exec.git(path, 'merge', '--no-edit', '-m', message, commit)
+                  await rewriteTree(exec, path, 'merge', '--no-edit', '-m', message, commit)
                   return false
-                } catch {
+                } catch (error) {
                   const conflicts = await exec.git(path, 'diff', '--name-only', '--diff-filter=U')
-                  await exec.git(path, 'merge', '--abort').catch(overshadowed)
-                  await fail(reason, conflicts, hint)
+                  await rewriteTree(exec, path, 'merge', '--abort').catch(overshadowed)
+                  if (conflicts) await fail(reason, conflicts, hint)
+                  else await fail(`merging ${commit.slice(0, 7)} failed`, failure(error))
                   return true
                 }
               }
@@ -698,7 +707,7 @@ export function createLander(
                   command,
                   checkContext,
                   checkPids(host.home),
-                  checkTemp(host.home),
+                  checkTemp(host.home, host.workHome, exec.resolve(path).protocol === 'local'),
                   limitsFor(members[member], limits),
                   base,
                 )
@@ -818,7 +827,14 @@ export function createLander(
                 .find((record) => record.includes(`branch refs/heads/${target}`))?.[0]
                 .slice('worktree '.length)
               if (checkoutHoldingTargetBranch)
-                await exec.git(checkoutHoldingTargetBranch, 'merge', '-q', '--ff-only', integrated)
+                await rewriteTree(
+                  exec,
+                  checkoutHoldingTargetBranch,
+                  'merge',
+                  '-q',
+                  '--ff-only',
+                  integrated,
+                )
               else await exec.git(source, 'update-ref', `refs/heads/${target}`, integrated, base)
             } catch (error) {
               refused = failure(error)

@@ -243,6 +243,9 @@ export interface CommandContribution {
   run(context: UltimateContext): void | Promise<unknown>
 }
 
+/** The user's own shortcuts by command id: the keys that replace a command's `keys`, or `null` to turn them off. */
+export type ShortcutMap = Readonly<Record<string, string | null>>
+
 /**
  * A conversation that uses compact mode: each run of tool calls and thinking between its inputs, messages and answers folds
  * into one "worked · N steps" row that expands to the usual rendering.
@@ -325,6 +328,14 @@ export const ConversationKind = definePoint<ConversationSummary | undefined, str
  */
 export const AnswerSpeaker = definePoint<{ entry: EntryRecord; core: JSX.Element }, JSX.Element>(
   'ultimate.answerSpeaker',
+)
+/**
+ * How a stored final answer's text shows, its thinking and speaker kept above it (`messages` provides it: a branch's
+ * report to its starter as a message card). Each provider gets the rendering so far as `core` and returns it, wraps it
+ * or replaces it.
+ */
+export const AnswerText = definePoint<{ entry: EntryRecord; core: JSX.Element }, JSX.Element>(
+  'ultimate.answerText',
 )
 /**
  * What conversation `conversation`'s composer says while it is empty (`conversations` provides it: "Message Coach…" for
