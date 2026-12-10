@@ -452,7 +452,6 @@ async function brief(host: ExtensionHost, branch: number, ctx: Context) {
       ? await host
           .need(Exec)
           .git(workspace.path, 'diff', '--stat=120', `${workspace.target}...HEAD`)
-          .catch(() => '')
       : undefined
   const where =
     workspace?.state === 'ready'

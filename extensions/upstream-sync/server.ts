@@ -1,5 +1,5 @@
 import { deadline, every } from '../../lib/timers.shared.ts'
-import { meansNone } from '../../lib/errors.shared.ts'
+import { ignoring, isExitCode, meansNone } from '../../lib/errors.shared.ts'
 import { realpath, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
@@ -73,13 +73,15 @@ export async function compare(
   Omit<UpstreamState, 'merge' | 'summary' | 'compare' | 'error'> & { remoteHead?: string }
 > {
   const none = { root, behind: 0, ahead: 0, commits: [] }
-  if (!(await git('remote').catch(() => '')).split('\n').includes(REMOTE))
-    return { ...none, off: true }
+  if (!(await git('remote')).split('\n').includes(REMOTE)) return { ...none, off: true }
   const at = await fetchedAt(git, root)
   const base = { ...none, ...(at !== undefined ? { fetchedAt: at } : {}) }
-  const tracking = await git('symbolic-ref', '--short', `refs/remotes/${REMOTE}/HEAD`).catch(
-    () => '',
-  )
+  const tracking = await git(
+    'symbolic-ref',
+    '--quiet',
+    '--short',
+    `refs/remotes/${REMOTE}/HEAD`,
+  ).catch(ignoring(isExitCode(1)))
   if (!tracking)
     return {
       ...base,
@@ -91,7 +93,9 @@ export async function compare(
   )
     .split(/\s+/)
     .map(Number)
-  const current = await git('symbolic-ref', '--quiet', '--short', 'HEAD').catch(() => '')
+  const current = await git('symbolic-ref', '--quiet', '--short', 'HEAD').catch(
+    ignoring(isExitCode(1)),
+  )
   const state = {
     ...base,
     branch,
@@ -235,9 +239,7 @@ async function refresh(host: ExtensionHost, check: boolean, force = false) {
   const error = checked ? checked.error : shared(host).latest?.error
   const { remoteHead, ...state } = await compare(git, root)
   const summary = await summarize(false)
-  const repo = remoteHead
-    ? projectKey(await git('remote', 'get-url', REMOTE).catch(() => ''))
-    : undefined
+  const repo = remoteHead ? projectKey(await git('remote', 'get-url', REMOTE)) : undefined
   const refused = state.refused ?? (state.behind ? await landing(host) : undefined)
   shared(host).latest = {
     ...state,

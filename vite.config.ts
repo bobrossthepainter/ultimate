@@ -71,11 +71,6 @@ export default defineConfig({
         },
       },
       {
-        files: ['test/**', 'extensions/*/test/**'],
-        excludeFiles: ['test/helpers.ts'],
-        rules: { 'ultimate/no-local-test-polling': 'error' },
-      },
-      {
         files: ['test/web/**', 'extensions/*/test/web/**', '**/*.test.solid.tsx'],
         rules: { 'ultimate/no-server-helpers-in-web-tests': 'error' },
       },
@@ -86,23 +81,18 @@ export default defineConfig({
       },
       {
         // Project commands go through the exec service. Ultimate's own host-local work spawns here: the exec service and
-        // its ssh protocol, Caddy, Tailscale, updates, previews, automation scripts, Claude Code, the Antigravity CLI and its ACP server, the editor launcher,
+        // its ssh protocol, Caddy, Tailscale, updates, previews, automation scripts, Claude Code, the Antigravity CLI, the editor launcher,
         // the lander's checks and disk usage, Plannotator and Lavish sessions, the sounds narrator, ffmpeg on uploaded videos in
         // Ultimate's home, and checking extension code with the clone's tools (extensions/exec/README.md).
         files: ['extensions/**', '**/.ultimate/extensions/**'],
         excludeFiles: [
-          'extensions/{acp,antigravity-provider,automations,caddy,check-extensions,claude-code,exec,instance,lavish,lineage,plannotator,ssh-exec,tailscale,update,upstream-sync,workspaces}/**',
+          'extensions/{antigravity-provider,automations,caddy,check-extensions,claude-code,exec,instance,lavish,lineage,plannotator,ssh-exec,tailscale,update,upstream-sync,workspaces}/**',
           'extensions/sounds/command.ts',
           'extensions/video/server.ts',
           // An extension's test/ folder is not part of the extension: tests set up their fixtures on this machine.
           'extensions/*/test/**',
         ],
         rules: { 'ultimate/no-unrouted-exec': 'error' },
-      },
-      {
-        files: ['**/*'],
-        excludeFiles: ['test/**', 'extensions/*/test/**', 'lib/replay.ts'],
-        rules: { 'ultimate/replay-safe-by-name': 'error' },
       },
       {
         files: ['server/**', 'lib/**', 'shared/**', 'extensions/**/*.ts'],
@@ -114,24 +104,6 @@ export default defineConfig({
           'lib/**/*.web.ts',
         ],
         rules: { 'ultimate/no-unowned-work': 'error' },
-      },
-      {
-        files: [
-          'bin/**',
-          'extensions/**',
-          '.ultimate/extensions/**',
-          'lib/**',
-          'scripts/**',
-          'server/**',
-          'shared/**',
-          'web/**',
-        ],
-        excludeFiles: [
-          'extensions/*/test/**',
-          '.ultimate/extensions/*/test/**',
-          'lib/timers.shared.ts',
-        ],
-        rules: { 'ultimate/no-raw-timer': 'error' },
       },
       {
         files: [

@@ -1,5 +1,12 @@
 import { deadline } from '../../lib/timers.shared.ts'
-import { inProcess, meansNone, overshadowed, rebuiltOnOpen } from '../../lib/errors.shared.ts'
+import {
+  ignoring,
+  inProcess,
+  isExitCode,
+  meansNone,
+  overshadowed,
+  rebuiltOnOpen,
+} from '../../lib/errors.shared.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
@@ -148,7 +155,7 @@ async function defaultBranch(host: ExtensionHost, top: string) {
     host
       .need(Exec)
       .git(top, ...args)
-      .catch(() => '')
+      .catch(ignoring(isExitCode(1)))
   const head = await git('symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
   if (head) return head
   for (const name of ['origin/main', 'origin/master', 'main', 'master'])
@@ -172,7 +179,7 @@ export async function branchItems(
           await host
             .need(Exec)
             .git(dir, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${full}^{commit}`)
-            .catch(() => '')
+            .catch(ignoring(isExitCode(1)))
         )
           return {
             repo: dir,

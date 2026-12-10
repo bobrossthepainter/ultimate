@@ -4,6 +4,7 @@ import {
   inProcess,
   isAborted,
   isMissing,
+  meansNone,
   overshadowed,
   rebuiltOnOpen,
 } from '../../lib/errors.shared.ts'
@@ -157,7 +158,7 @@ async function serve(host: ExtensionHost, session: Running, stateDir: string) {
       if (session.ended) throw new Error('The Lavish session was stopped while it started')
       const ready = await fetch(`http://127.0.0.1:${session.port}/health`)
         .then(async (response) => response.ok && ((await response.json()) as { ok?: boolean }).ok)
-        .catch(() => false)
+        .catch(meansNone)
       if (ready) return
       await pace(100)
     }

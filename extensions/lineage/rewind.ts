@@ -52,7 +52,6 @@ const SUMMARY_SYSTEM =
 
 async function refusal(host: ExtensionHost, tx: Tx, id: ConversationId, at: EntryId) {
   if (!(await tx.conversation(id))) return `No conversation #${id}`
-  if ((await tx.doc(host.metadata, id)).external) return 'ACP conversations cannot go back.'
   if ((await tx.doc(Roots, ROOT_CONVERSATION_ID)).roots.includes(id))
     return "Roots can't go back: a root's context is its tally."
   const found = await tx.scanEntries({ conversationId: id, minEntryId: at, maxEntryId: at }, 1)
@@ -97,7 +96,7 @@ export function rewindPlan(current: View, past: View, at: EntryId) {
 const rows = (text: string) => text.split('\n').filter(Boolean)
 const numstatLinesOrZeroForBinary = (count: string) => Number(count) || 0
 
-// Pi upstream: @earendil-works/pi-durable@1.8.0 src/tools/path-utils.ts — copied unexported normalizeToolPath (unicode spaces, leading @), which edit and write apply before env.absolutePath. Drop when Pi exports resolveToolPath's normalization.
+// Pi upstream: @earendil-works/pi-durable@1.9.0 src/tools/path-utils.ts — copied unexported normalizeToolPath (unicode spaces, leading @), which edit and write apply before env.absolutePath. Drop when Pi exports resolveToolPath's normalization.
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g
 function normalizeToolPath(path: string) {
   const normalized = path.replace(UNICODE_SPACES, ' ')
@@ -228,19 +227,17 @@ async function checkoutAndTreeFactsAfterEntry(
   const paths = edited.inside
   if (top)
     for (const { data } of after) {
-      const commitPathsOrEmpty = await exec
-        .git(
-          top,
-          'diff-tree',
-          '-r',
-          '--no-commit-id',
-          '--name-only',
-          '--root',
-          '--diff-merges=first-parent',
-          data.sha,
-        )
-        .catch(() => '')
-      for (const path of rows(commitPathsOrEmpty)) paths.add(path)
+      const commitPaths = await exec.git(
+        top,
+        'diff-tree',
+        '-r',
+        '--no-commit-id',
+        '--name-only',
+        '--root',
+        '--diff-merges=first-parent',
+        data.sha,
+      )
+      for (const path of rows(commitPaths)) paths.add(path)
     }
   const files = [
     ...(top ? await fileStates(exec, top, paths, checkoutTipAtRewindPoint) : []),

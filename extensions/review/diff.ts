@@ -2,7 +2,7 @@ import { lstat, readlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ExecService } from '../exec/api.ts'
 import { inWorkTree } from '../../lib/git.ts'
-import { errnoCode, meansNone } from '../../lib/errors.shared.ts'
+import { errnoCode, ignoring, isExitCode } from '../../lib/errors.shared.ts'
 import type { ReviewDiff, ReviewFile, ReviewKind } from './refs.ts'
 
 type FilePatchByteCap = number
@@ -34,10 +34,14 @@ function plain(part: string, spec: string) {
   return part
 }
 
-async function commit(exec: ExecService, cwd: string, ref: string, signal?: AbortSignal) {
-  const sha = await exec
+function commitIfPresent(exec: ExecService, cwd: string, ref: string, signal?: AbortSignal) {
+  return exec
     .git({ cwd, signal }, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`)
-    .catch(() => '')
+    .catch(ignoring(isExitCode(1)))
+}
+
+async function commit(exec: ExecService, cwd: string, ref: string, signal?: AbortSignal) {
+  const sha = await commitIfPresent(exec, cwd, ref, signal)
   if (!sha) throw new Error(`Not a commit: ${ref}`)
   return sha
 }
@@ -48,7 +52,7 @@ const emptyTree = (exec: ExecService, cwd: string) =>
 async function sides(cwd: string, spec: string, options: Options): Promise<Sides> {
   const { signal, exec } = options
   if (spec === 'uncommitted') {
-    const head = await commit(exec, cwd, 'HEAD', signal).catch(meansNone)
+    const head = await commitIfPresent(exec, cwd, 'HEAD', signal)
     return {
       kind: 'uncommitted',
       title: 'Uncommitted changes',
@@ -81,7 +85,7 @@ async function sides(cwd: string, spec: string, options: Options): Promise<Sides
     return { kind: 'range', title: spec, base, head }
   }
   const head = await commit(exec, cwd, plain(spec, spec), signal)
-  const parent = await commit(exec, cwd, `${head}^1`, signal).catch(meansNone)
+  const parent = await commitIfPresent(exec, cwd, `${head}^1`, signal)
   const title = await exec.git({ cwd, signal }, 'log', '-1', '--format=%s', head)
   return { kind: 'commit', title, base: parent ?? (await emptyTree(exec, cwd)), head }
 }

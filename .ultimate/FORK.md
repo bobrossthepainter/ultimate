@@ -121,7 +121,7 @@ so branches adding divergences in parallel do not edit the same lines.
   lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`;
   2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
   `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
-  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`)
+  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`; 2026-12-10 merge: upstream's `ignoring(isExitCode(1))` and `inWorkTree` guards are kept on the routed `exec.git` calls (`lib/git.ts` `isolatable`, `extensions/review/`, `extensions/workspaces/workspaces.ts`, `extensions/lineage/`, `extensions/coding-tools/server.ts`, `extensions/prompt/server.ts`), and `extensions/acp/` leaves the host-local allowlist with the folder)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -237,7 +237,10 @@ so branches adding divergences in parallel do not edit the same lines.
   exception, and the fork's contracts are `ui.solid.tsx` (exec, mermaid, review). A later 2026-11-23 merge dropped
   React and its compat layer completely (`extensions/sidebar/ui.tsx` removed), dropped per-file
   `/** @jsxImportSource @solidjs/web */` pragmas (now in `tsconfig.web.json`), and moved release cleanups onto
-  `host.onOpen(opened => opened.defer(...))`. New fork code follows the same rules
+  `host.onOpen(opened => opened.defer(...))`. The 2026-12-10 merge moved `no-raw-timer`, `replay-safe-by-name` and
+  `no-local-test-polling` to ast-grep (`lint/ast-grep/`) and added `no-empty-fallback`: fork git reads that expect a
+  miss name it (`ignoring(isExitCode(1))` in upstream-sync and plannotator), the Lavish health probe uses `meansNone`,
+  and the architect brief and upstream-sync's remote URL read let their errors through. New fork code follows the same rules
 - Upstream: local-only
 
 ### Cache warming per agent
@@ -342,18 +345,18 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Antigravity provider kept
 
-- Touches: `extensions/antigravity-provider/` (restored from upstream's `fe1c9caa^`, its executable read from `acp`'s
+- Touches: `extensions/antigravity-provider/` (restored from upstream's `fe1c9caa^`, its executable read from
   `ULTIMATE_AGY_COMMAND`), `shared/extension-api.ts` (`antigravity-provider` in `defaultOff`), `docs/settings.md`;
-  the host-local exec allowlist in `vite.config.ts` names it. Since the 2026-12-02 merge upstream ships its own
-  `extensions/antigravity` (an `antigravity` tool that hands a whole task to Antigravity, since the second 2026-12-05
-  merge through `acp`'s `agy acp` sessions instead of `agy -p`), so the fork's provider moved to the folder and extension name `antigravity-provider`; its model
-  provider id stays `antigravity`, so `antigravity/<model>` ids are unchanged. Turning it on takes
-  `antigravity-provider` in `extensions.enable`
+  the host-local exec allowlist in `vite.config.ts` names it. Upstream shipped its own `antigravity` task tool over
+  `acp` from 2026-12-02 and removed both again in the 2026-12-10 merge (0c6c0488: its reviewer runs on Pi 1.9.0's
+  `google-ai-ultra` provider instead), so the provider is now the fork's only Antigravity code. Its model provider id
+  stays `antigravity`, so `antigravity/<model>` ids are unchanged. Turning it on takes `antigravity-provider` in
+  `extensions.enable`
 - Why: the user decided to keep running Gemini models from the `agy` login as normal Ultimate models (card 751,
   "Restore, separate account"). Wrapping `agy` this way is against Google's consumer terms, which is why upstream
   removed it; the user accepts that risk and runs it only with a separate Google account signed into `agy`, which can
   be suspended. Each upstream merge must re-check it against `agy` and relay changes (`agy -p`, `agy models`,
-  `CLOUD_CODE_URL`, Code Assist frames) and against `acp` and upstream's `antigravity` tool, which share the login
+  `CLOUD_CODE_URL`, Code Assist frames)
 - Upstream: local-only (never a give-back candidate)
 
 ### Standing lookup names discovery errors

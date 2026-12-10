@@ -9,6 +9,7 @@ import { createZstdCompress, createZstdDecompress } from 'node:zlib'
 import { pace } from '../../lib/timers.shared.ts'
 import { vacuum } from '../../lib/database-files.ts'
 import type { Git } from '../../lib/git.ts'
+import { ignoring, isExitCode } from '../../lib/errors.shared.ts'
 
 export interface SnapshotManifest {
   id: string
@@ -373,7 +374,7 @@ async function fetchBranches(
         '--verify',
         '--quiet',
         moved,
-      ).catch(() => '')
+      ).catch(ignoring(isExitCode(1)))
       if (previouslyKeptSnapshotCommit !== oid)
         await gitWithoutTimeout(repo, 'update-ref', moved, oid, CREATE_REF_ONLY_IF_ABSENT)
       kept.push(moved)

@@ -1,14 +1,13 @@
 > **Against Google's consumer terms.** Wrapping `agy` in a third-party agent loop is not allowed on consumer plans
 > (Antigravity FAQ, antigravity-cli#1493). This fork keeps the provider only for use with a separate Google account
 > signed into `agy`: that account can be suspended, and the relay can break whenever `agy` or Code Assist changes.
-> Upstream removed it for this reason and runs Antigravity through `acp` instead.
+> Upstream removed it for this reason.
 
 Antigravity is an experimental provider that runs the models of the user's Antigravity CLI (`agy`) login as normal
 Ultimate models, with a setup panel and no in-app login.
 
 It is off by default; turn it on with `antigravity-provider` in `extensions.enable`. With `agy` missing or signed out, it shows
-no models. It shares `agy`'s login and `ULTIMATE_AGY_COMMAND` with `acp`, so both use whichever account `agy` is signed
-into.
+no models. `ULTIMATE_AGY_COMMAND` names another `agy` executable; it uses whichever account `agy` is signed into.
 
 ## Setup
 
