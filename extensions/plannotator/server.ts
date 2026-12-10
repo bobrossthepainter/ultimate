@@ -25,6 +25,7 @@ import {
 } from '../../lib/process-group.ts'
 import type { Group } from '../../lib/process-group.ts'
 import { strEnum } from '../../lib/schema.ts'
+import { inWorkTree } from '../../lib/git.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import type { ExtensionAction } from '../../server/actions.ts'
 import { UserInputEvent } from '../../shared/events.ts'
@@ -174,6 +175,7 @@ export async function branchItems(
       if (typeof entry?.repo !== 'string' || !entry.repo)
         throw new Error('Each of repos names a repo')
       const dir = isAbsolute(entry.repo) ? entry.repo : resolve(host.projectRoot, entry.repo)
+      if (!(await inWorkTree(dir))) return dir
       for (const full of [`refs/heads/${name}`, `refs/remotes/origin/${name}`])
         if (
           await host
