@@ -1,8 +1,11 @@
 import { matchRanges } from '@ui-sdk/core/text-match'
 import type { Accessor } from 'solid-js'
 import { createMemo } from 'solid-js'
-import { ROOT, useConversations, useDocOf, useSystem } from '@/sdk/solid'
+import { ROOT, useAllProvided, useConversations, useDocOf, useSystem } from '@/sdk/solid'
 import type { ConversationSummary } from '@/sdk/solid'
+import { hiddenConversationIds, useConcluded } from '../conversations/ui.solid.tsx'
+import { useRoots } from '../lineage/ui.solid.tsx'
+import { Unlisted } from '../sidebar/ui.solid.tsx'
 import { StandingDoc } from '../subagents/ui.solid.tsx'
 import type { CompletionItem, CompletionTrigger } from './points.web.ts'
 
@@ -55,13 +58,32 @@ export function conversationSuggestions(
 
 export function builtInTriggers(): Accessor<readonly CompletionTrigger[]> {
   const system = useSystem()
-  const conversations = useConversations()
   const standing = useDocOf(() => ROOT, StandingDoc)
+  const reachable = useReachable(() => standing()?.ultimate)
   return createMemo(() => [
     { char: '/', at: 'start', items: skillSuggestions(system()?.skills ?? []) },
     { char: '@', items: agentSuggestions(standing() ?? {}) },
-    { char: '#', items: (query: string) => conversationSuggestions(conversations(), query) },
+    { char: '#', items: (query: string) => conversationSuggestions(reachable(), query) },
   ])
+}
+
+function useReachable(ultimate: () => number | undefined) {
+  const conversations = useConversations()
+  const concluded = useConcluded()
+  const roots = useRoots()
+  const unlisted = useAllProvided(Unlisted, ultimate)
+  return createMemo(() => {
+    const hidden = hiddenConversationIds(conversations(), concluded())
+    const skipped = new Set([...(roots() ?? []), ...unlisted().flatMap((set) => [...set])])
+    return conversations().filter(
+      (row) =>
+        row.id === ultimate() ||
+        (row.branchOf !== undefined &&
+          row.parentConversationId === undefined &&
+          !hidden.has(row.id) &&
+          !skipped.has(row.id)),
+    )
+  })
 }
 
 export function mergeTriggers(provided: readonly (readonly CompletionTrigger[])[]) {

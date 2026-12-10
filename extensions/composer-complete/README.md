@@ -4,7 +4,8 @@ Suggests skills, agents and conversations while you type in the composer: `/` at
   `/skill:<name> `. Sent to a conversation, the server expands it with the skills of that conversation's directory;
   a side chat sends it as written.
 - **`@`** lists the standing agents by their address (`@ultimate` and the others) and inserts `@<name> `.
-- **`#`** lists conversations, recently active first, matched by id or title, and inserts `#<id> `.
+- **`#`** lists @ultimate's conversation and the branches still in flight (not concluded; no roots, subagents or side
+  chats), recently active first, matched by id or title, and inserts `#<id> `.
 
 The list opens at the caret, filters as you type, and ↑/↓ move the highlight while it is open. Enter or Tab inserts
 the highlighted item, Escape closes the open list (without stopping the run; with no list showing, Escape stops the run as always) and a tap or click chooses an item without

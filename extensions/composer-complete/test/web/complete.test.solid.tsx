@@ -2,7 +2,7 @@ import { button } from '@ui-sdk/core/button'
 import { mount as mountPrimitive, settle } from '@ui-sdk/core/testing'
 import { flush } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { parseConversationId } from '../../../../lib/ids.shared.ts'
+import { parseConversationId, parseEntryId } from '../../../../lib/ids.shared.ts'
 import type { SystemInfo } from '../../../../shared/protocol.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
@@ -51,10 +51,13 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 
 import { fillComposer, getDraft } from '../../../../web/src/app/drafts.ts'
 import { Composer } from '../../../../web/src/app/composer.solid.tsx'
-import { api, registry, store } from '../../../../web/src/sdk/client.ts'
+import { api, registry, store, uiState } from '../../../../web/src/sdk/client.ts'
 import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
 import { ComposerRedirect, provide } from '../../../../web/src/sdk/solid.ts'
 import { CompletionTriggers } from '../../ui.solid.tsx'
+import { RootsDoc } from '../../../lineage/refs.ts'
+import { Unlisted } from '../../../sidebar/ui.solid.tsx'
+import { StandingDoc } from '../../../subagents/ui.solid.tsx'
 
 beforeEach(async ({ onTestFinished }) => {
   harness.sources.length = 0
@@ -176,6 +179,7 @@ it('# inserts what the current text matches, also before the list catches up, an
     title: `task ${at}`,
     busy: false,
     inputAt: at,
+    branchOf: { conversationId: parseConversationId(1), at: parseEntryId(1) },
   }))
   harness.sources[0].send('conversations', conversations)
   const editor = await mount(34)
@@ -273,10 +277,54 @@ it('Enter sends a /word no item matches while another extension’s / items are 
   ])
 })
 
+const branchOf = { conversationId: parseConversationId(1), at: parseEntryId(1) }
+
+it('# lists only @ultimate and the branches in flight, most recent first', async () => {
+  await registry.setLoaders({
+    '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
+    '/extensions/side-chat/web.solid.tsx': async () => ({
+      default: { provides: [provide(Unlisted, () => () => new Set([65]))] },
+    }),
+  })
+  const conversation = (id: number, title: string, rest: object = {}) => ({
+    id: parseConversationId(id),
+    title,
+    busy: false,
+    inputAt: id,
+    ...rest,
+  })
+  harness.sources[0].send('conversations', [
+    conversation(1, 'root'),
+    conversation(2, 'ultimate', { label: 'agent' }),
+    conversation(60, 'live branch', { branchOf }),
+    conversation(61, 'newer live branch', { branchOf }),
+    conversation(62, 'concluded branch', { branchOf }),
+    conversation(63, 'branch of a concluded branch', {
+      branchOf: { conversationId: parseConversationId(62), at: parseEntryId(1) },
+    }),
+    conversation(64, 'worker', {
+      parentConversationId: parseConversationId(61),
+      ownerTaskId: 9,
+      forkOf: branchOf,
+    }),
+    conversation(65, 'side chat', { branchOf }),
+  ])
+  uiState.receive({ 'ext.conversations.concluded': [62] })
+  const editor = await mount(49)
+  const root = harness.server!.of(1)!
+  root.send('doc', { kind: RootsDoc.kind, value: { roots: [parseConversationId(1)] } })
+  root.send('doc', { kind: StandingDoc.kind, value: { ultimate: parseConversationId(2) } })
+  flush()
+  await type(editor, '#')
+  await vi.waitFor(() =>
+    expect(options()).toEqual(['newer live branch#61', 'live branch#60', 'ultimate#2']),
+  )
+})
+
 it('# matches conversation titles with combining marks', async () => {
   harness.sources[0].send('conversations', [
-    { id: parseConversationId(46), title: 'दिल्ली trip', busy: false },
-    { id: parseConversationId(47), title: 'cafe\u0301 menu', busy: false },
+    { id: parseConversationId(46), title: 'दिल्ली trip', busy: false, branchOf },
+    { id: parseConversationId(47), title: 'cafe\u0301 menu', busy: false, branchOf },
   ])
   const editor = await mount(48)
   await type(editor, '#दिल्ली')
