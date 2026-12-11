@@ -1,6 +1,5 @@
 ---
 name: reviewer
-model: google-ai-ultra/gemini-4-neon
 addTools: [diff_scan]
 ---
 

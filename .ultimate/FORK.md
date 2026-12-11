@@ -426,3 +426,10 @@ so branches adding divergences in parallel do not edit the same lines.
   other extensions add triggers or items through `CompletionTriggers`
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
   the upstream PR awaits the user's go)
+
+### Reviewer on the review family
+
+- Touches: `.ultimate/agents/reviewer.md` (drops upstream's `model: google-ai-ultra/gemini-4-neon`)
+- Why: no Google AI Ultra login on this machine; the reviewer runs on the `review` family (OpenAI) instead. Edited
+  by the user in Settings on 2026-12-12.
+- Upstream: local-only
