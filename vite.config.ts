@@ -10,7 +10,7 @@ const uiSdkSolidBuild = /\/@ui-sdk\/solid\/dist\/solid\/.*\.jsx$/
 const lucideSolidSource = /\/@lucide\/solid\/dist\/source\/.*\.jsx$/
 const solidPlugin = () => solid({ include: [solidFiles, uiSdkSolidBuild, lucideSolidSource] })
 const alias = webAliases(fileURLToPath(new URL('.', import.meta.url)))
-const excludeE2e = ['test/e2e/**', 'extensions/*/test/e2e/**']
+const excludeE2e = ['test/e2e/**', 'extensions/*/test/e2e/**', '.ultimate/extensions/*/test/e2e/**']
 const maxWorkers = 8
 const solidRules = Object.fromEntries(
   Object.entries(solidV2Strict.rules as Record<string, number>)
@@ -81,12 +81,13 @@ export default defineConfig({
       },
       {
         // Project commands go through the exec service. Ultimate's own host-local work spawns here: the exec service and
-        // its ssh protocol, Caddy, Tailscale, updates, previews, automation scripts, Claude Code, the Antigravity CLI, the editor launcher,
+        // its ssh protocol, Caddy, Tailscale, updates, previews, launching Ultimate instances and new project folders on this
+        // machine, automation scripts, Claude Code, the Antigravity CLI, the editor launcher,
         // the lander's checks and disk usage, Plannotator and Lavish sessions, the sounds narrator, ffmpeg on uploaded videos in
         // Ultimate's home, and checking extension code with the clone's tools (extensions/exec/README.md).
         files: ['extensions/**', '**/.ultimate/extensions/**'],
         excludeFiles: [
-          'extensions/{antigravity-provider,automations,caddy,check-extensions,claude-code,exec,instance,lavish,lineage,plannotator,ssh-exec,tailscale,update,upstream-sync,workspaces}/**',
+          'extensions/{antigravity-provider,automations,caddy,check-extensions,claude-code,exec,instance,launcher,lavish,lineage,plannotator,ssh-exec,tailscale,update,upstream-sync,workspaces}/**',
           'extensions/sounds/command.ts',
           'extensions/video/server.ts',
           // An extension's test/ folder is not part of the extension: tests set up their fixtures on this machine.
@@ -108,6 +109,7 @@ export default defineConfig({
       {
         files: [
           'bin/**',
+          'cli/**',
           'extensions/**',
           'lib/**',
           'scripts/**',
@@ -422,7 +424,11 @@ export default defineConfig({
     setupFiles: ['test/setup.ts', 'test/no-group-signals.ts'],
     // Core and integration tests in test/, each extension's own in extensions/<name>/test/: `pnpm test extensions/<name>/`
     // runs one extension's.
-    include: ['test/**/*.test.ts', 'extensions/*/test/**/*.test.ts'],
+    include: [
+      'test/**/*.test.ts',
+      'extensions/*/test/**/*.test.ts',
+      '.ultimate/extensions/*/test/**/*.test.ts',
+    ],
     exclude: excludeE2e,
     projects: [
       { extends: true, test: { name: 'node' } },

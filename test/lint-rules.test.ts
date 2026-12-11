@@ -85,7 +85,7 @@ it('rejects spawning in extension code that bypasses the exec service, but allow
   expect(f.reports).toHaveLength(6)
 })
 
-it('rejects server work started and dropped, as the first chapter backup was, and accepts named exceptions', async () => {
+it('rejects server work started and dropped, as the first cloud backup was, and accepts named exceptions', async () => {
   const { parseSync } = await import('vite-plus')
   const run = (source: string) => {
     const f = context()
@@ -101,7 +101,7 @@ it('rejects server work started and dropped, as the first chapter backup was, an
     return f.reports
   }
   const shipped = `const backupInBackground = () => {
-    firstBackup(host).catch((error) => host.notice(\`Chapter backup: \${String(error)}\`))
+    firstBackup(host).catch((error) => host.notice(\`Cloud backup: \${String(error)}\`))
   }`
   expect(run(shipped)).toEqual([
     expect.stringMatching(/lost on a crash.*defineEffect.*rebuiltOnOpen/),

@@ -53,4 +53,4 @@ It follows pi's own cache warmer (`CacheWarmer` in pi-coding-agent, policy in pi
 
 - `keep-warm.state` on each warmed conversation: `{ warm?, compact?, minutes?, inputAt?, request?, waker?, last?, pings?, streak?, compaction? }`.
 - `state { id }` → kind (`standing` or `coordinator`), agent, each value with its source, the model with its cache lifetime and ping time, the last request on the cache, context size, the next step or why none, the last ping and compaction.
-- `set { id, warm?, compact?, minutes? }` (`null` removes an override), user-only: pings and summaries spend the user's plan. Each change is recorded as `ui.changed` (`keep-warm.warm`, `.compact`, `.minutes`).
+- `set { id, warm?, compact?, minutes? }` (`null` removes an override); pings and summaries spend the user's plan. Each change is recorded as `ui.changed` (`keep-warm.warm`, `.compact`, `.minutes`).

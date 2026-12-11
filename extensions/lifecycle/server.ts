@@ -21,7 +21,6 @@ export async function state(host: ExtensionHost, now = Date.now()): Promise<Life
       .conversations()
       .filter((conversation) => conversation.busy)
       .map((conversation) => conversation.id),
-    scripts: (await automations?.scripts()) ?? [],
     ...(input ? { inputAt: Date.parse(input.at) } : {}),
     ...(wakes.length ? { nextWake: wakes[0].at } : {}),
     wakes,

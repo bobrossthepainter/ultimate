@@ -15,7 +15,7 @@ The `Exec` service (`api.ts`), which core extensions `need`:
 
 - `describe(cwd)`: the owning target as `{ protocol, id, root, description }`, the description being the protocol's
   one line for people (`local Node`; never a secret or a key's path). The browser reads it through the `target` action
-  (`refs.ts`, `{ cwd }`); the Info panel's Execution section shows it.
+  (`refs.ts`, `{ cwd }`).
 
 Another extension sends directories elsewhere by providing the `exec.protocol` point: a protocol (`run`, `start`,
 `env`, `describe`, each given the resolved target) and `targets()`, each `{ protocol, id, root, files, config }`. `files: 'shared'`

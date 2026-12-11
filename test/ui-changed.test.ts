@@ -5,8 +5,8 @@ import { context } from '../server/harness.ts'
 import { EventFeed } from '../server/events.ts'
 import { ChangedEvent } from '../shared/events.ts'
 import { UiState } from '../shared/ui-state.ts'
-import { Metadata } from '../server/metadata.ts'
 import { Standing } from '../extensions/subagents/api.ts'
+import { Metadata } from '../server/metadata.ts'
 import { SOURCE_HEADER } from '../shared/protocol.ts'
 import { fauxServer, removeTemp, temp } from './helpers.ts'
 
@@ -69,7 +69,6 @@ it('records each stored UI-state change in the commit that writes it, with who, 
       ops: sets({
         'ext.digest.on': true,
         'shell.panel': 'tasks',
-        'viewer:guest@example.com:shell.panel': 'info',
       }),
     },
     agent,
@@ -92,7 +91,6 @@ it('records each stored UI-state change in the commit that writes it, with who, 
   const state = await server.harness.snapshot(UiState, ROOT_CONVERSATION_ID, context)
   expect(state).toMatchObject({
     'shell.panel': 'tasks',
-    'viewer:guest@example.com:shell.panel': 'info',
     'ext.sidebar.seen': { 7: 1 },
     'ui.rev': 5,
   })
@@ -123,35 +121,6 @@ it('keeps drafts out of the event history: only booleans, numbers and null are r
   ])
   const state = await server.harness.snapshot(UiState, ROOT_CONVERSATION_ID, context)
   expect(state).toMatchObject({ 'ext.count': 3 })
-})
-
-it('records keep-warm’s switch as a UI change in its own commit, by the agent only when the page says so', async () => {
-  const { server, post, changes } = await serve()
-  const ultimate = await server.harness.createConversation(
-    { ownership: { kind: 'ownerless' } },
-    context,
-  )
-  await server.harness.commit(async (tx) => {
-    ;(await tx.doc(Metadata, ultimate.id)).label = 'agent'
-    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ultimate.id
-  }, context)
-  const set = (warm: boolean | null, headers?: Record<string, string>) =>
-    post('/api/extensions/keep-warm/actions/set', { args: { id: ultimate.id, warm } }, headers)
-  await set(false, { [SOURCE_HEADER]: 'agent' })
-  await set(false)
-  await set(true)
-  await set(false, { [SOURCE_HEADER]: 'app' })
-  await set(null)
-  expect(await changes()).toEqual([
-    expect.objectContaining({ key: 'keep-warm.warm', value: false, source: 'agent' }),
-    expect.objectContaining({
-      key: 'keep-warm.warm',
-      value: true,
-      previous: false,
-      source: 'person',
-    }),
-    expect.objectContaining({ key: 'keep-warm.warm', previous: false, source: 'person' }),
-  ])
 })
 
 it('applies ops in order and records each with its own writer, the header only the default', async () => {
@@ -218,4 +187,33 @@ it('keeps the replay record of every key in a large exit batch, so the late orig
   expect(state).toMatchObject({ 'ext.panel': 'B' })
   const tooMany = Array.from({ length: 1001 }, (_, index) => op(`ext.m${index}`, 'x', index + 1))
   expect((await send('/api/ui', { ops: tooMany, tab: 'tab-2' })).status).toBe(413)
+})
+
+it('records keep-warm’s switch as a UI change in its own commit, by the agent only when the page says so', async () => {
+  const { server, post, changes } = await serve()
+  const ultimate = await server.harness.createConversation(
+    { ownership: { kind: 'ownerless' } },
+    context,
+  )
+  await server.harness.commit(async (tx) => {
+    ;(await tx.doc(Metadata, ultimate.id)).label = 'agent'
+    ;(await tx.doc(Standing, ROOT_CONVERSATION_ID)).ultimate = ultimate.id
+  }, context)
+  const set = (warm: boolean | null, headers?: Record<string, string>) =>
+    post('/api/extensions/keep-warm/actions/set', { args: { id: ultimate.id, warm } }, headers)
+  await set(false, { [SOURCE_HEADER]: 'agent' })
+  await set(false)
+  await set(true)
+  await set(false, { [SOURCE_HEADER]: 'app' })
+  await set(null)
+  expect(await changes()).toEqual([
+    expect.objectContaining({ key: 'keep-warm.warm', value: false, source: 'agent' }),
+    expect.objectContaining({
+      key: 'keep-warm.warm',
+      value: true,
+      previous: false,
+      source: 'person',
+    }),
+    expect.objectContaining({ key: 'keep-warm.warm', previous: false, source: 'person' }),
+  ])
 })

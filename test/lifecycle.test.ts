@@ -68,39 +68,16 @@ async function launch() {
   return { server, state, create }
 }
 
-it('reports schedules, and idle conditions only once over their threshold, at the end of the pause', async () => {
+it('reports each enabled schedule at its next fire', async () => {
   const { server, state, create } = await launch()
-  const HOUR = 3600_000
   const schedule = await create({ name: 'Hourly', schedule: 'every 1h', subscribers: [1] })
-  const idle = await create({
-    name: 'Pause',
-    condition: { metric: 'context', of: `#${server.root.id}`, above: 50, idleFor: 8 * HOUR },
-    subscribers: [1],
-  })
   await until(async () => (await state()).wakes.some((wake) => wake.reason.startsWith(schedule.id)))
-  const measured = (value: number, inputAt: number) =>
-    server.harness.commit(async (tx) => {
-      Object.assign((await tx.doc(Automations)).automations[idle.id].condition!, {
-        value,
-        inputAt,
-      })
-    }, context)
-  const inputAt = Date.now() - HOUR
-  await measured(40, inputAt)
-  const below = await state()
+  const reported = await state()
   const nextAt = (await server.harness.snapshot(Automations, context))!.automations[schedule.id]
     .nextAt!
-  // The scheduler's own sleep is Pi's too.
-  expect(below.wakes).toContainEqual({ at: nextAt, reason: 'sleeping task' })
-  expect(below.wakes).toContainEqual({ at: nextAt, reason: `${schedule.id} Every 1 hour` })
-  expect(below.wakes.some((wake) => wake.reason.startsWith(idle.id))).toBe(false)
-  await measured(60, inputAt)
-  const above = await state()
-  expect(above.wakes).toContainEqual({
-    at: inputAt + 8 * HOUR,
-    reason: `${idle.id} when #${server.root.id} context ≥ 50% after 8h without the user's input`,
-  })
-  expect(above.nextWake).toBe(Math.min(...above.wakes.map((wake) => wake.at)))
+  expect(reported.wakes).toContainEqual({ at: nextAt, reason: 'sleeping task' })
+  expect(reported.wakes).toContainEqual({ at: nextAt, reason: `${schedule.id} Every 1 hour` })
+  expect(reported.nextWake).toBe(Math.min(...reported.wakes.map((wake) => wake.at)))
 })
 
 it('is active for a background task while no conversation is busy, and reports the latest input', async () => {
@@ -121,7 +98,7 @@ it('is active for a background task while no conversation is busy, and reports t
     })
   }, context)
   const running = await state()
-  expect(running).toMatchObject({ active: true, busy: [], scripts: [] })
+  expect(running).toMatchObject({ active: true, busy: [] })
   expect(running.inputAt).toBeGreaterThan(Date.now() - 60_000)
   released.resolve()
   await until(async () => !(await state()).active)

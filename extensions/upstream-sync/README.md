@@ -18,7 +18,7 @@ A new range is summarized once by the summary model (`ConversationsApi.askSummar
 
 - `state` — the clone against upstream from the last check; never fetches.
 - `check` — fetch upstream now under the lock, then the state.
-- `merge` (user-only) — while `merge` is offered (behind, nothing refuses, the clone is the project this Ultimate serves), sends @ultimate an input asking for a coordinator branch that merges `upstream/<branch>` with the project's `merge-upstream` skill, deduplicated per `<head>..<upstream head>`; returns @ultimate's conversation id, which the popover opens.
+- `merge` — while `merge` is offered (behind, nothing refuses, the clone is the project this Ultimate serves), sends @ultimate an input asking for a coordinator branch that merges `upstream/<branch>` with the project's `merge-upstream` skill, deduplicated per `<head>..<upstream head>`; returns @ultimate's conversation id, which the popover opens.
 
 ## Setup
 

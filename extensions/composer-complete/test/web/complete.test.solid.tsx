@@ -55,7 +55,6 @@ import { api, registry, store, uiState } from '../../../../web/src/sdk/client.ts
 import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
 import { ComposerRedirect, provide } from '../../../../web/src/sdk/solid.ts'
 import { CompletionTriggers } from '../../ui.solid.tsx'
-import { RootsDoc } from '../../../lineage/refs.ts'
 import { Unlisted } from '../../../sidebar/ui.solid.tsx'
 import { StandingDoc } from '../../../subagents/ui.solid.tsx'
 
@@ -282,7 +281,7 @@ const branchOf = { conversationId: parseConversationId(1), at: parseEntryId(1) }
 it('# lists only @ultimate and the branches in flight, most recent first', async () => {
   await registry.setLoaders({
     '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
-    '/extensions/side-chat/web.solid.tsx': async () => ({
+    '/extensions/threads/web.solid.tsx': async () => ({
       default: { provides: [provide(Unlisted, () => () => new Set([65]))] },
     }),
   })
@@ -307,12 +306,11 @@ it('# lists only @ultimate and the branches in flight, most recent first', async
       ownerTaskId: 9,
       forkOf: branchOf,
     }),
-    conversation(65, 'side chat', { branchOf }),
+    conversation(65, 'thread', { branchOf }),
   ])
   uiState.receive({ 'ext.conversations.concluded': [62] })
   const editor = await mount(49)
   const root = harness.server!.of(1)!
-  root.send('doc', { kind: RootsDoc.kind, value: { roots: [parseConversationId(1)] } })
   root.send('doc', { kind: StandingDoc.kind, value: { ultimate: parseConversationId(2) } })
   flush()
   await type(editor, '#')

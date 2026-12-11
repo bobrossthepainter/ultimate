@@ -23,7 +23,9 @@ export function Field(props: {
         <span class="ml-auto empty:hidden">{props.aside}</span>
       </div>
       {props.children}
-      <p class="text-[11.5px] leading-snug text-muted-foreground/80 empty:hidden">{props.hint}</p>
+      <p class="text-[0.7188rem] leading-snug text-muted-foreground/80 empty:hidden">
+        {props.hint}
+      </p>
     </div>
   )
 }
@@ -37,7 +39,7 @@ export function ToggleField(props: {
 }) {
   return (
     <Field label={props.label} hint={props.hint}>
-      <label class="flex items-center justify-between rounded-md border border-border/80 bg-background px-2 py-1.5 text-[13px]">
+      <label class="flex items-center justify-between rounded-md border border-border/80 bg-background px-2 py-1.5 text-[0.8125rem]">
         {props.text}
         <Switch
           aria-label={props.label}
@@ -137,7 +139,7 @@ export function CacheField(props: {
 }
 
 export const inputClass =
-  'w-full rounded-md border border-border/80 bg-background px-2 py-1.5 text-[13px] outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-error/70'
+  'w-full rounded-md border border-border/80 bg-background px-2 py-1.5 text-[0.8125rem] outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-error/70'
 
 export function Segmented<T extends string>(props: {
   value: T
@@ -210,7 +212,7 @@ export function ResourcesField(props: {
   return (
     <Field
       aside={
-        <label class="flex items-center gap-1.5 font-sans text-[11.5px] text-muted-foreground">
+        <label class="flex items-center gap-1.5 font-sans text-[0.7188rem] text-muted-foreground">
           {tools() ? 'inherit all' : 'all skills'}
           <Switch
             checked={props.value === null}
@@ -224,7 +226,7 @@ export function ResourcesField(props: {
     >
       <div
         class={cn(
-          'grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-md border border-border/70 px-2 py-1.5 font-mono text-[11.5px]',
+          'grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-md border border-border/70 px-2 py-1.5 font-mono text-[0.7188rem]',
           props.value === null && 'opacity-50',
         )}
       >
@@ -284,7 +286,7 @@ export function InstructionsEditor(props: {
       bind={[tab, select]}
       class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border/80 bg-background focus-within:border-ring"
     >
-      <div class="flex items-center gap-1 border-b border-border/70 px-1.5 py-1 font-mono text-[11px]">
+      <div class="flex items-center gap-1 border-b border-border/70 px-1.5 py-1 font-mono text-[0.6875rem]">
         <TabsList aria-label="Prompt view" class="inline-flex gap-1 border-0 p-0">
           <For each={props.file === undefined ? tabs.slice(0, 2) : tabs}>
             {(item) => (
@@ -299,13 +301,13 @@ export function InstructionsEditor(props: {
       <TabsPanel class="flex min-h-0 flex-1 flex-col" value="write">
         <Textarea
           aria-label="Instructions"
-          class="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-[12.5px] focus-visible:ring-0"
+          class="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-[0.7813rem] focus-visible:ring-0"
           onValueChange={(value) => props.onChange(value)}
           placeholder="What this agent does and how it reports back…"
           value={props.value}
         />
       </TabsPanel>
-      <TabsPanel class="min-h-0 flex-1 overflow-y-auto p-3 text-[13px]" value="preview">
+      <TabsPanel class="min-h-0 flex-1 overflow-y-auto p-3 text-[0.8125rem]" value="preview">
         <Show
           when={props.value.trim()}
           fallback={<p class="text-muted-foreground/70">Nothing to preview.</p>}
@@ -315,7 +317,7 @@ export function InstructionsEditor(props: {
       </TabsPanel>
       <Show when={props.file !== undefined}>
         <TabsPanel
-          class="min-h-0 flex-1 overflow-auto p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-muted-foreground"
+          class="min-h-0 flex-1 overflow-auto p-3 font-mono text-[0.75rem] leading-relaxed whitespace-pre-wrap text-muted-foreground"
           render={(panel) => <pre {...panel} />}
           value="file"
         >

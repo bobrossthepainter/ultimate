@@ -466,7 +466,6 @@ export const actions: Record<string, ExtensionAction> = {
     return { version }
   }),
 }
-export const userActions = ['configure', 'serve', 'install', 'service']
 export const pollActions = ['overview', 'status']
 
 export default function caddy(host: ExtensionHost) {

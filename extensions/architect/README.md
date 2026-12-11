@@ -40,7 +40,7 @@ the Mermaid source plus that part map, so another renderer can take it over late
 participants, and edges by their explicit `e1@-->` ID) to `{ source?: { path, symbol?, line? }, status, evidence }`:
 `implemented` (needs a source) or `proposed`, `static` (read) or `runtime` (seen in a trace). Publishing checks that
 every source path is a file committed on the branch (`git ls-tree HEAD`; uncommitted code is drawn proposed) and records the version's
-`code`: the Review spec of the branch's change (`branch:<name>`, while it has a worktree), the paths it changes, and the
+`code`: the spec of the branch's change (`branch:<name>`, while it has a worktree), the paths it changes, and the
 branch the rest is on.
 
 ## The surface
@@ -50,7 +50,7 @@ shown conversation (or the branch its architect draws) when it has versions, els
 branch, the version and a version to **compare** with; **Draw** asks for a new one. The left column lists the version's
 diagrams with their change dots and pending comments, the implementation views by use case under an **implementation**
 heading, and the chosen diagram's notes and drafts; on a phone they are a row of tabs. A part with `code` shows its
-source above its comment: a changed file opens in Review at that line in the branch's change, any other on GitHub at
+source above its comment: a changed file opens unfolded in the branch's Diff tab (`diff/ui.solid.tsx`), any other on GitHub at
 `ref`; with the part's status and evidence. Proposed parts are drawn dashed and faded, and the legend adds them. A diagram renders through `mermaid/ui.solid.tsx` with `classDef added/changed/removed` from the theme's
 `--diff-add`, `--warning` and `--diff-del` (unless its source defines them), under a legend. Compare flips the same
 diagram (by id) between the two versions in place, or shows both side by side (not on a phone). A version without

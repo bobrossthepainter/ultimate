@@ -36,8 +36,8 @@ export type PartCode = {
 }
 
 /**
- * Where a version's sources were read: the Review `spec` of the branch's change (`branch:<name>`) and the paths it
- * changes, so a source link opens a changed file there; `ref` is the branch the rest of the code is on.
+ * Where a version's sources were read: the `spec` of the branch's change (`branch:<name>`) and the paths it
+ * changes, so a source link opens a changed file in its Diff tab; `ref` is the branch the rest of the code is on.
  */
 export type ArchitectureCode = { spec?: string; changed: string[]; ref: string }
 

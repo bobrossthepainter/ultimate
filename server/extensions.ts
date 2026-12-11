@@ -32,7 +32,6 @@ import { Metadata } from './metadata.ts'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
 import { AgentDoc, LiveDoc } from '@earendil-works/pi-durable'
 import type { Access } from './request-security.ts'
-import type { Viewers } from './viewers.ts'
 import { EventFeed, eventLog, eventStatusReader, uiChange } from './events.ts'
 import { contractOutline } from '../lib/api-files.ts'
 import type { EventHost } from './events.ts'
@@ -59,14 +58,16 @@ export type ExtensionHost = Pick<
   | 'images'
   | 'uiState'
   | 'scanSubmissions'
+  | 'sql'
   | 'models'
   | 'skills'
   | 'restart'
-  | 'chapter'
   | 'execution'
+  | 'hold'
+  | 'release'
+  | 'v2Migration'
 > & {
   access: Pick<Access, 'allow'>
-  viewers: Pick<Viewers, 'identify'>
   notice(message: string, options?: { untilSecretSet?: string }): void
   implement<S>(api: Api<string, S>, value: NoInfer<S>): void
   need<S>(api: Api<string, S>): S
@@ -106,7 +107,7 @@ export async function loadExtensions(
   vite: ViteDevServer,
   host: PreparedHost,
   changed: () => void | Promise<void>,
-  runtime: Pick<ExtensionHost, 'harness' | 'system' | 'conversations' | 'access' | 'viewers'>,
+  runtime: Pick<ExtensionHost, 'harness' | 'system' | 'conversations' | 'access'>,
   watch: Watch,
   notice: (message: string) => void = () => {},
   rebuildWeb: () => Promise<void> = async () => {},
@@ -193,9 +194,6 @@ export async function loadExtensions(
     }
     const facetHost = {
       ...extensionHost,
-      get chapter() {
-        return extensionHost.chapter
-      },
       implement: (api, value) => {
         stagedServicesByFacet.get(facetHost)!.set(api.name, value)
         if (facetHosts.get(name) === facetHost) providers.set(api.name, { owner: facetHost, value })
@@ -237,17 +235,6 @@ export async function loadExtensions(
       access: {
         allow: (rule) => {
           const remove = runtime.access.allow(rule)
-          const stop = () => {
-            remove()
-            stops.delete(stop)
-          }
-          stops.add(stop)
-          return stop
-        },
-      },
-      viewers: {
-        identify: (viewerOf) => {
-          const remove = runtime.viewers.identify(viewerOf)
           const stop = () => {
             remove()
             stops.delete(stop)
@@ -302,7 +289,6 @@ export async function loadExtensions(
     }
   }
   const actions = new Map<string, Record<string, ExtensionAction>>()
-  const userActions = new Map<string, string[]>()
   const pollActions = new Map<string, string[]>()
   const settingsReloads = new Set<string>()
   const records = new Map<string, ExtensionInfo>()
@@ -424,8 +410,6 @@ export async function loadExtensions(
     device?: Device,
     source: UiSource = { source: 'person' },
   ) {
-    if (caller === 'agent' && userActions.get(name)?.includes(action))
-      throw new Error(`${name}/${action} is a user-only action`)
     const table = actions.get(name)
     const fn = table && Object.hasOwn(table, action) ? table[action] : undefined
     if (!fn) throw new Error(actionError(name, action))
@@ -483,7 +467,6 @@ export async function loadExtensions(
     catalogue: () => apis.catalogue(),
     trace: trace.reader,
     access: runtime.access,
-    viewers: runtime.viewers,
     notice,
     onLoadError: (callback) => loadErrorListeners.add(callback),
     onBeforeLoad: (callback) => beforeLoad.add(callback),
@@ -500,13 +483,15 @@ export async function loadExtensions(
     uiState: (caller) => host.uiState(caller),
     scanSubmissions: (query, limit, cursor, caller) =>
       host.scanSubmissions(query, limit, cursor, caller),
+    sql: (statements) => host.sql(statements),
+    v2Migration: () => host.v2Migration(),
     models: () => host.models(),
     skills: (cwd) => host.skills(cwd),
-    restart: async (approved) => (await preparationError()) ?? host.restart(approved),
+    restart: async (approved, options) =>
+      (await preparationError()) ?? host.restart(approved, options),
     execution: (next) => host.execution(next),
-    get chapter() {
-      return host.chapter
-    },
+    hold: host.hold,
+    release: host.release,
     harness: runtime.harness,
     system: runtime.system,
     conversations: runtime.conversations,
@@ -577,13 +562,9 @@ export async function loadExtensions(
       throw new Error('Saved; it takes effect after the restart to the new core')
     await rebuildWeb()
   }
-  let heldNoticeShown = false
   let fullReloadOwed = false
   function heldForNewCore() {
     if (!host.builds.coreChanged()) return false
-    if (!heldNoticeShown)
-      notice('The core changed on disk: extension reloads wait for the restart to the new core')
-    heldNoticeShown = true
     fullReloadOwed = true
     return true
   }
@@ -607,7 +588,6 @@ export async function loadExtensions(
     if (installed.delete(name)) host.registry.uninstall({ name })
     documents.delete(name)
     actions.delete(name)
-    userActions.delete(name)
     pollActions.delete(name)
     trace.seal(name, false)
     settingsReloads.delete(name)
@@ -736,14 +716,6 @@ export async function loadExtensions(
           const exportedActions: Record<string, ExtensionAction> = module.actions ?? {}
           if (Object.values(exportedActions).some((action) => typeof action !== 'function'))
             throw new Error('actions must contain functions')
-          const exportedUserActions: unknown = module.userActions ?? []
-          if (
-            !Array.isArray(exportedUserActions) ||
-            exportedUserActions.some(
-              (action) => typeof action !== 'string' || !Object.hasOwn(exportedActions, action),
-            )
-          )
-            throw new Error('userActions must contain registered action names')
           if (module.traceSealed !== undefined && module.traceSealed !== true)
             throw new Error('traceSealed must be true when exported')
           const exportedPollActions: unknown = module.pollActions ?? []
@@ -781,7 +753,6 @@ export async function loadExtensions(
           for (const [key, value] of stagedServicesByFacet.get(facetHost)!)
             providers.set(key, { owner: facetHost, value })
           actions.set(name, exportedActions)
-          userActions.set(name, exportedUserActions)
           pollActions.set(name, exportedPollActions)
           trace.seal(name, module.traceSealed === true)
           documents.set(name, docs)
@@ -1025,13 +996,13 @@ export async function loadExtensions(
     async opened() {
       trace.open()
       open = true
+      await Promise.all([...openers.keys()].map(runOpener))
       for (const [name, facetHost] of facetHosts)
         for (const [message, recorded] of facetNotices.get(facetHost) ?? [])
           if (!recorded.recordedInEventLog) {
             log.notice(name, message)
             recorded.recordedInEventLog = true
           }
-      await Promise.all([...openers.keys()].map(runOpener))
     },
     async released(step: TeardownStep = () => {}) {
       open = false

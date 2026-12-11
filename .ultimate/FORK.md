@@ -14,8 +14,9 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Supervisor network flags
 
-- Touches: `bin/ultimate.ts`, `server/main.ts`, `extensions/instance/server.ts`, `extensions/review/file-diff.solid.tsx` (comment ids without
-  `crypto.randomUUID`, missing on plain-HTTP LAN pages; re-applied on upstream's Solid review in the 2026-11-23 merge),
+- Touches: `bin/ultimate.ts`, `server/main.ts`, `extensions/instance/server.ts`, `extensions/diff/panel.solid.tsx` (comment ids without
+  `crypto.randomUUID`, missing on plain-HTTP LAN pages; on upstream's Diff tab since the 2026-12-11 merge removed
+  Review),
   `test/e2e/supervisor-*` (since the 2026-11-28 merge `launch`/`fixture` take `{ args, prepare }`, upstream's
   `prepare` beside the fork's flags)
 - Why: `--host`/`--allowed-origin` for private-network access (since the 2026-11-24 merge listed in upstream's
@@ -32,9 +33,8 @@ so branches adding divergences in parallel do not edit the same lines.
   `openaiSecretOrNonOAuthKey` from `lib/openai.ts`; the fork keeps only its `VoiceHost` type with `want`. Since the 2026-11-28 merge upstream picks a transcriber in
   `lib/transcribe.ts` (a local `dictation.command`, else an OpenAI API key; side chat uses it too). The fork's
   `dictation.transcriber` point sits between them in `extensions/dictation/server.ts` (`provided`): a local command
-  still wins, then the point, then the key. Side chat's voice turns use upstream's `lib/transcribe.ts` only, so they do
-  not go through voice-chatgpt; upstream's `voice-live` became `side-chat` and is on by default, so only
-  `voice-chatgpt` stays in `defaultOff`
+  still wins, then the point, then the key. Upstream removed side chat in the 2026-12-11 merge (threads replace it),
+  so only `voice-chatgpt` stays in `defaultOff`
 - Why: Dictation through the ChatGPT (openai-codex) subscription
 - Upstream: candidate
 
@@ -121,7 +121,7 @@ so branches adding divergences in parallel do not edit the same lines.
   lander-bypass refusal in `extensions/workspaces/workspaces.ts` reads the project's top level through `exec.git`;
   2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
   `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
-  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`; 2026-12-10 merge: upstream's `ignoring(isExitCode(1))` and `inWorkTree` guards are kept on the routed `exec.git` calls (`lib/git.ts` `isolatable`, `extensions/review/`, `extensions/workspaces/workspaces.ts`, `extensions/lineage/`, `extensions/coding-tools/server.ts`, `extensions/prompt/server.ts`), and `extensions/acp/` leaves the host-local allowlist with the folder)
+  upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`; 2026-12-10 merge: upstream's `ignoring(isExitCode(1))` and `inWorkTree` guards are kept on the routed `exec.git` calls (`lib/git.ts` `isolatable`, `extensions/review/`, `extensions/workspaces/workspaces.ts`, `extensions/lineage/`, `extensions/coding-tools/server.ts`, `extensions/prompt/server.ts`), and `extensions/acp/` leaves the host-local allowlist with the folder; 2026-12-11 merge (v2): review, info, lineage catch-up/rewind and onboarding's git setup are gone upstream, so their routed calls went with them; upstream's new `extensions/diff/` reads its diffs through `exec.run`/`exec.git` and a historic image through `exec.start` (binary stdout), `extensions/tester/` routes upstream's check-cache `cleanHead` and `contains` through `exec.git`, `contains` in `lib/git.ts` takes the `Git` to run like `isolatable`, `listWorktrees` in `extensions/workspaces/tree.ts` takes the `ExecService` (and the fork's own lander `contains` is gone), the lander's `runCheck`, `landerCheckout`, `mergeIntoIntegration` and push go through `exec`, and the project-level `.ultimate/extensions/diff-scan` tool diffs through `host.need(Exec).git`; host-local and allowlisted: `extensions/launcher/` (starts Ultimate supervisors and `git clone`/`init`s new project folders on this machine) and `lib/packages.ts` (the lander's `pnpm install` into Ultimate's own clone); the Info panel's Execution section went with `extensions/info/`, so where a conversation's commands run is read through exec's `target` action only)
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -148,9 +148,11 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Lifecycle extension
 
-- Touches: `extensions/lifecycle/`, `extensions/automations/` (`wakes`, `scripts`, `dueAt` kept alongside upstream's
-  `IdleWaker` and `readByKey`), `shared/extension-api.ts` (`defaultOff`), `test/lifecycle.test.ts`,
-  `extensions/automations/test/e2e/automations-scripts.test.ts`
+- Touches: `extensions/lifecycle/`, `extensions/automations/` (`AutomationsService.wakes`: each enabled schedule's next
+  fire), `shared/extension-api.ts` (`defaultOff`), `test/lifecycle.test.ts`. Upstream's v2 automations (2026-12-11
+  merge) only wake on schedules, events and context thresholds, with no scripts and no `idleFor`, so `scripts` left the
+  state and the action reports only schedules besides Pi's sleeps; the `ultimate-k8s` operator's `scripts` check reads
+  an absent field
 - Why: Off-by-default `state` action: whether anything runs and when the instance must wake, for an operator that
   scales idle instances to zero
 - Upstream: candidate
@@ -200,15 +202,17 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Architect extension
 
-- Touches: `extensions/architect/` (with `agents/architect.md`), `extensions/mermaid/ui.solid.tsx`,
-  `extensions/review/ui.solid.tsx` (Solid `Recipient` export; upstream has no review contract, the fork keeps it for
-  this), `shared/extension-api.ts`
+- Touches: `extensions/architect/` (with `agents/architect.md`, and `recipient.solid.tsx`, the recipient picker it
+  took over when upstream removed Review in the 2026-12-11 merge), `extensions/mermaid/ui.solid.tsx`,
+  `extensions/diff/ui.solid.tsx` (`revealInDiff`: a changed source opens unfolded in the branch's Diff tab),
+  `shared/extension-api.ts`
   (`defaultOff`), `test/architect.test.ts`. Its refs and props use upstream's branded `ConversationId` (2026-11
   merge). Since the 2026-11-22 merge a source chip opens Review with upstream's `review:open` page event (upstream
   dropped `openReview`). Since the 2026-11-23 merge the whole extension is Solid (`*.solid.tsx`, kit controls,
   an `architect:open` page event for its chips; Discard and Delete comment carry `data-agent-confirm`). Since the
-  2026-11-26 merge `extensions/architect/api.ts` declares `export const requires = ['mermaid', 'review']` for
-  upstream's `declared-requires` lint: it runs mermaid's `draw` and review's `Recipient`)
+  2026-11-26 merge `extensions/architect/api.ts` declares `requires` for upstream's `declared-requires` lint; since the
+  2026-12-11 merge that is `['mermaid', 'diff']`. v2 has no roots, so only conversation 1 is refused as "not a
+  branch", and sent comments record `steer`/`prompt` (upstream dropped the `review` input kind))
 - Why: Off-by-default Architecture tab: an architect agent draws a branch's architectural change as Mermaid versions;
   the user's comments on parts go to the coordinator as input
 - Upstream: local-only
@@ -256,7 +260,12 @@ so branches adding divergences in parallel do not edit the same lines.
   per conversation from its chip, so 5-minute caches such as Copilot's stay warm idle and through long tool runs.
   Since 2026-11-26 the fork runs PR #410's code as is; the fork's own `extensions/cache-warming` is gone (no
   per-chat overrides existed to migrate) and `keep-warm` is on by default again, as upstream has it.
-- Upstream: given back as PR #410 (https://github.com/HazAT/ultimate/pull/410; supersedes closed #275)
+  Upstream cut keep-warm in v2 (e758434c, merged 2026-12-11) and lists `keep-warm.ping` among the task kinds its v2
+  migration aborts; the fork keeps the extension and takes `keep-warm.ping` out of `DELETED_MAIN_TASK_KINDS`
+  (`lib/v2-migration.ts`), so a running pinger survives the migration. `test/ui-changed.test.ts` keeps its
+  keep-warm case
+- Upstream: given back as PR #410 (https://github.com/HazAT/ultimate/pull/410; supersedes closed #275), still open
+  after upstream's cut
 - Follow-up: keep `extensions/keep-warm/` identical to the PR branch `give-back/cache-warming`: a fix goes into the
   PR branch first, then here. If upstream merges #410, the divergence ends. If upstream changes keep-warm
   meanwhile, resolve towards #410 and update the PR. Its screenshots live on the fork's `pr-assets/keep-warm`
@@ -317,7 +326,7 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Upstream diagrams off
 
-- Touches: `shared/extension-api.ts` (`diagrams` in `defaultOff` beside upstream's `viewers`, so every Ultimate on this code base starts with it
+- Touches: `shared/extension-api.ts` (`diagrams` in `defaultOff`, so every Ultimate on this code base starts with it
   off; `extensions.enable` turns it back on)
 - Why: upstream's `diagrams` (Unicode box-art via `lovely-mermaid`) claims the same `mermaid` code blocks as the
   fork's SVG `extensions/mermaid`, which the user approved; one renderer per job. `lovely-mermaid` stays installed
@@ -328,8 +337,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `lib/project-identity.ts` (`remoteKey`; `projectIdentity` uses it, `projectKey`/`githubRepo` stay
   GitHub-only; since the 2026-12-02 merge it maps upstream's `github.com-<alias>` SSH host aliases to `github.com`),
-  `test/cloud-identity.test.ts`, the "no Git host origin" wording in `extensions/cloud/`,
-  `extensions/dream/` and `scripts/restore.ts`
+  `test/cloud-identity.test.ts`, the "no Git host origin" wording in `extensions/cloud/` and `scripts/restore.ts`
+  (upstream removed `extensions/dream/` in the 2026-12-11 merge)
 - Why: projects whose origin is a Gitea/Forgejo or GitLab host get backed up as `<host>/<owner>/<repo>`; GitHub keys
   stay byte-identical
 - Upstream: candidate
@@ -410,7 +419,9 @@ so branches adding divergences in parallel do not edit the same lines.
 - Touches: `extensions/composer-complete/` (with its own `CompletionTriggers` web point for other extensions' triggers),
   `web/src/components/ui/trigger-menu.solid.tsx` (kit wrapper of ui-sdk's `TriggerMenu`), the `ComposerCompletion` web
   point in `web/src/sdk/types.ts` (exported from `hooks.ts` and `solid.ts`) rendered by `web/src/app/composer.solid.tsx`,
-  and a `defaultPrevented` guard in `web/src/app/prompt-box.solid.tsx` and `extensions/side-chat/frame.solid.tsx`
+  and a `defaultPrevented` guard in `web/src/app/prompt-box.solid.tsx`. Since the 2026-12-11 merge side chat is gone;
+  upstream's threads switch with a Tab shortcut that ui-sdk's shortcuts skip once the menu prevented the key, and
+  `#` lists @ultimate plus in-flight branches without the roots filter (v2 has no roots; threads are `Unlisted`)
 - Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer;
   other extensions add triggers or items through `CompletionTriggers`
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;

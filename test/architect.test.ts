@@ -143,7 +143,7 @@ it('draws versions in one architect under the branch, and sends feedback to the 
       await coordinator.submit({ type: 'input', content: 'Draw yourself.' }, context)
     ).wait(context)
     expect(JSON.stringify((await coordinator.context(context)).entries)).toContain(
-      'architect/draw is a user-only action',
+      "architect/draw is the user's: an agent never starts a drawing",
     )
     expect(
       (await server.harness.snapshot(Versions, branch as ConversationId, context))?.architect,

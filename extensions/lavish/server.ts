@@ -268,7 +268,7 @@ async function deliver(
     (tx) =>
       host.emit(tx, UserInputEvent, {
         conversation: session.conversation,
-        kind: 'review',
+        kind: admitted.status === 'queued' ? 'steer' : 'prompt',
         ...(admitted.entry === undefined
           ? { submission: submission.id }
           : { entry: admitted.entry }),

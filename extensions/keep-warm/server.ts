@@ -931,4 +931,3 @@ export const actions = {
     return state(host, replayOf(host), id)
   }),
 }
-export const userActions = ['set']

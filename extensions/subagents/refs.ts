@@ -3,7 +3,7 @@
  * save and delete agent definitions. Browser-safe.
  */
 import { defineEntry } from '@earendil-works/pi-durable'
-import type { ConversationId } from '@earendil-works/pi-durable'
+import type { ConversationId, SubmissionId } from '@earendil-works/pi-durable'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
 import { defineEvent } from '../../shared/events.ts'
 import type { AgentOrigin } from './types.ts'
@@ -32,7 +32,6 @@ export type Definition = {
   skills?: string[]
   isolate?: 'none' | 'worktree'
   resident?: boolean
-  chapters?: 'continue' | 'fresh'
   fast?: boolean
   summaries?: boolean
   cache?: CachePolicy
@@ -75,7 +74,6 @@ export type DefinitionFields = {
   skills?: string[]
   isolate?: 'none' | 'worktree'
   resident?: boolean
-  chapters?: 'continue' | 'fresh'
   fast?: boolean
   summaries?: boolean
   cache?: CachePolicy
@@ -109,6 +107,18 @@ export const Started = defineEvent<{
 }>('subagents.started')
 
 /**
+ * A `subagent start` or `message` instruction to `child` settled: answered, failed or stopped by a person
+ * (`submission`, the instruction), or it could not be delivered (`error`). Messages reports it to `parent` unless the
+ * parent took it over itself (`seen`). Failures the `subagents.failures` provider holds are not emitted.
+ */
+export const SubagentSettled = defineEvent<{
+  parent: ConversationId
+  child: ConversationId
+  submission?: SubmissionId
+  error?: string
+}>('subagents.settled')
+
+/**
  * What a `subagent start` child was started on: its model id (`gpt-6-astra`) and `provider` (`openai-codex`; absent on
  * runs recorded before it was stored), its thinking level, and either the named definition (`agent`) or whether it was
  * made on the fly (`adhoc`).
@@ -128,16 +138,6 @@ export const StandingDoc = docRef<Record<string, ConversationId>>('ultimate.stan
 
 /** `{ name }` → the conversation id of standing agent `name`, created or refreshed from its definition. */
 export const StandingAction = actionRef<{ name: string }, ConversationId>('subagents', 'standing')
-/** `{ id }` → the active conversation continuing a closed-chapter conversation, created if needed. */
-export const ContinueAction = actionRef<{ id: ConversationId }, ConversationId>(
-  'subagents',
-  'continue',
-)
-/** `{ id }` → the closed chapter and title that hold `id`, or null. */
-export const ChapterOfAction = actionRef<
-  { id: ConversationId },
-  { chapter: string; title?: string } | null
->('subagents', 'chapterOf')
 
 /** No arguments → every definition, the files that failed to parse, and the main agent's model and tools. */
 export const DefinitionsAction = actionRef<null, Discovery>('subagents', 'definitions')
@@ -170,10 +170,3 @@ export const InstructionEntry = defineEntry<AgentOrigin>('subagents.instruction'
 
 /** Child report delivered to its parent. */
 export const ReportEntry = defineEntry<AgentOrigin>('subagents.report')
-
-/** A closed-chapter conversation's model-visible recap, the first entry of its continuation. */
-export const ContinuedEntry = defineEntry<{
-  chapter: string
-  from: ConversationId
-  title?: string
-}>('subagents.continued')

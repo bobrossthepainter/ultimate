@@ -5,8 +5,9 @@ description: 'Check the running Ultimate host after a landing card arrives, befo
 
 # Smoke-check a landing
 
-The landing card is one line, `#<id> <title> landed as <sha> on main · pushed · restarts the host`, then its divergence. It
-says what was merged; it does not prove the host runs it. Read it back, then report only what you
+This instance self-hosts on `main` from its own checkout, so the landing card is one line,
+`#<id> <title> landed as <sha> on main · pushed · restarts the host`, then its divergence. It says what was merged; it
+does not prove the host runs it. Read it back, then report only what you
 read back: the sha, the errors, the models, the proof.
 
 ## Steps

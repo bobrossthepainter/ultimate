@@ -8,13 +8,11 @@ export type LifecycleState = {
   active: boolean
   /** Conversations with non-background work, as the sidebar shows them busy; a landing included. */
   busy: number[]
-  /** Automations whose script process is alive. */
-  scripts: string[]
   /** The user's latest input, in any conversation. */
   inputAt?: number
   /** The earliest of `wakes`. */
   nextWake?: number
-  /** When something next needs the process: Pi's sleeping tasks, and automations' schedules and pauses. */
+  /** When something next needs the process: Pi's sleeping tasks, and automations' schedules. */
   wakes: { at: number; reason: string }[]
 }
 

@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
 
-vi.mock('../../../review/ui.solid.tsx', () => ({ Recipient: () => null }))
+vi.mock('../../recipient.solid.tsx', () => ({ Recipient: () => null }))
 vi.mock('../../../messages/ui.solid.tsx', () => ({ Address: () => null }))
 
 async function mount() {

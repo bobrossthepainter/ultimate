@@ -29,7 +29,6 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Exec } from '../exec/api.ts'
-import { Roots } from '../lineage/api.ts'
 import { parseError } from './parse.ts'
 import { Standing, SubagentsApi } from '../subagents/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
@@ -383,10 +382,8 @@ async function refuseNonBranch(host: ExtensionHost, id: ConversationId, ctx: Con
   const found = await host.harness().commit((tx) => tx.conversation(id), ctx)
   if (!found) throw new Error(`No conversation #${id}`)
   if (found.owner) throw new Error(`#${id} is a subagent: the architect draws only branches`)
-  const roots = (await host.harness().snapshot(Roots, ROOT_CONVERSATION_ID, ctx))?.roots ?? [
-    ROOT_CONVERSATION_ID,
-  ]
-  if (roots.includes(id)) throw new Error(`#${id} is a root: the architect draws only branches`)
+  if (id === ROOT_CONVERSATION_ID)
+    throw new Error(`#${id} is the project conversation: the architect draws only branches`)
   const standing = Object.entries(
     (await host.harness().snapshot(Standing, ROOT_CONVERSATION_ID, ctx)) ?? {},
   ).find(([, agent]) => agent === id)?.[0]
@@ -653,10 +650,12 @@ async function chat(host: ExtensionHost, branch: ConversationId, fresh: boolean,
   }, ctx)
 }
 
-export const userActions = ['draw', 'send', 'edit', 'chat', 'ask']
-
 export const actions = {
-  draw: implementAction(DrawAction, async (args, { host }) => {
+  draw: implementAction(DrawAction, async (args, { host, by }) => {
+    if (by.source === 'agent')
+      throw new Error(
+        "architect/draw is the user's: an agent never starts a drawing; ask the user to press Draw",
+      )
     const id = record(args) ? args.conversation : undefined
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || !conversationExists(host, id))
       throw new Error('conversation must be an existing conversation id')
@@ -750,7 +749,7 @@ export const actions = {
       delete store.versions[String(number)]
       await host.emit(tx, UserInputEvent, {
         conversation: id,
-        kind: 'review',
+        kind: (await tx.doc(LiveDoc, id)).run ? 'steer' : 'prompt',
         submission,
         length: content.length,
         ...device,

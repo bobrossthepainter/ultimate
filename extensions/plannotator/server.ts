@@ -381,7 +381,7 @@ async function deliver(host: ExtensionHost, session: Running, decision: Decision
     (tx) =>
       host.emit(tx, UserInputEvent, {
         conversation: session.conversation,
-        kind: 'review',
+        kind: admitted.status === 'queued' ? 'steer' : 'prompt',
         ...(admitted.entry === undefined
           ? { submission: submission.id }
           : { entry: admitted.entry }),
@@ -516,7 +516,6 @@ const view = ({
   ...session
 }: Running): Session => session
 
-export const userActions = ['install']
 export const pollActions = ['overview']
 
 export const actions: Record<string, ExtensionAction> = {

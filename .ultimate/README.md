@@ -1,26 +1,25 @@
 This is Ultimate's own repository, and this setup is the one it is built with: Ultimate plans, delegates, checks its
-work, and changes its own code while you talk to it.
+work, and changes its own code while you talk to it. It self-hosts on the `main` branch from this checkout, so each
+landing on `main` reloads or restarts the instance you are talking to.
 
 ## What it adds
 
-Every built-in is already on; this setup adds how the repository is landed and reviewed:
+This setup keeps `update` on, enables `showme`, and adds how the repository is landed:
 
-- `settings.json`: each worktree isolate installs its dependencies, and the lander runs `pnpm check`, then
-  `pnpm test:affected` (the tests the landing reaches, whole suites when a shared layer changed), and pushes to `origin`.
-  The built-in `upstream-sync` extension compares the clone with `upstream` (the repository this fork came from), so new
-  upstream commits show in the status line; the `skills/merge-upstream` skill says how a branch merges them.
-- `agents/{worker,designer,coordinator}.md`: project overlays list only the skills these roles need in their system
-  prompts. Any skill is still available through `/skill:<name>`.
-- `agents/reviewer.md`: an overlay of the shipped reviewer, pinned to `google-ai-ultra/gemini-4-neon` through Pi, with pragmatic blocking rules.
-  It blocks only on real bugs, data loss, security, silently wrong results, or missed acceptance criteria.
-
-To adopt parts of this setup in another project, ask its @ultimate for a tour (the `adopt-ultimate-setup` skill);
-onboarding offers it too.
+- `settings.json`: defines the `lead` and `fast` families and assigns previews to `fast`, each worktree isolate installs its dependencies,
+  and the lander runs `pnpm check`, then `pnpm test:affected` (the tests the landing reaches, whole suites when a
+  shared layer changed), and pushes to `origin`. The fork's `upstream-sync` extension compares the clone with
+  `upstream` (the repository this fork came from); the `skills/merge-upstream` skill says how a branch merges it.
+- `agents/{ultimate,coordinator,worker,designer,reviewer}.md`: overlays that add this repository's rules and list only the
+  skills each role needs in its system prompt. Any skill is still available through `/skill:<name>`.
+- `extensions/diff-scan/` + `review-rules.json`: advisory read-only `diff_scan` tool (`ClassifyApi`) that `agents/reviewer.md` runs over a review range to spotlight defensive ceremony, error/side-effect hygiene, speculative complexity, and implementation-restating tests.
+- `skills/`: landing smoke checks, A/B runs through ultimate-eval, previews, provider checks and tracing where a file
+  came from.
 
 ## How to work with it
 
-See [the work model](../AGENTS.md#how-work-is-organised-a-forest-of-conversation-trees) for coordination and
-[Surfaces](../README.md#surfaces) for apps beside the conversation.
+See [the work model](../README.md#how-work-is-organised-ultimate-and-its-branches) for coordination and
+[Surfaces](../README.md#surfaces) for apps beside the conversation. Configuration is on the Settings surface.
 
 ## How it runs
 

@@ -1,4 +1,4 @@
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { exec } from './exec.ts'
 import { ignoring, isExitCode, isMissing, meansNone } from './errors.shared.ts'
@@ -34,6 +34,21 @@ export const gitWith =
 export const git = gitWith(exec)
 export type Git = typeof git
 
+export const contains = (
+  cwd: string,
+  gitIn: Git,
+  ancestor: string,
+  descendant: string,
+  signal?: AbortSignal,
+) =>
+  gitIn({ cwd, signal }, 'merge-base', '--is-ancestor', ancestor, descendant).then(
+    () => true,
+    (error: unknown) => {
+      if (signal?.aborted) throw error
+      return false
+    },
+  )
+
 export async function refFiles(cwd: string, gitIn: Git, branch?: string) {
   const [gitDir, common] = (
     await gitIn(cwd, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir')
@@ -53,15 +68,6 @@ export async function inWorkTree(cwd: string): Promise<boolean> {
 
 export const noRepository = 'Isolation needs a Git repository'
 export const noCommit = 'Isolation needs a first commit'
-
-export async function empty(cwd: string, gitIn: Git) {
-  const repositoryRootOrNewRepositoryFolder = await gitIn(
-    cwd,
-    'rev-parse',
-    '--show-toplevel',
-  ).catch(() => cwd)
-  return (await readdir(repositoryRootOrNewRepositoryFolder)).every((name) => name === '.git')
-}
 
 export async function isolatable(
   cwd: string,

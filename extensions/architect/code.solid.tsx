@@ -1,24 +1,29 @@
 import { ArrowUpRightIcon, FileCodeIcon } from '@lucide/solid'
 import { Match, Show, Switch } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
-import { cn, events } from '@/sdk/solid'
+import type { ConversationId } from '@earendil-works/pi-durable'
+import { cn } from '@/sdk/solid'
+import { revealInDiff } from '../diff/ui.solid.tsx'
 import { useGithubRepo } from '../workspaces/ui.solid.tsx'
 import type { ArchitectureCode, PartCode } from './refs.ts'
 
 const chipClass =
   'flex w-full min-w-0 items-center gap-1.5 rounded border border-border/70 bg-background/60 px-1.5 py-1 font-mono text-[11px]'
 
-export function PartSource(props: { code: PartCode; where?: ArchitectureCode }) {
+export function PartSource(props: {
+  code: PartCode
+  where?: ArchitectureCode
+  branch: ConversationId
+}) {
   const github = useGithubRepo()
   const source = () => props.code.source
   const label = () => {
     const at = source()
     return at && `${at.path}${at.line ? `:${at.line}` : ''}`
   }
-  const inReview = () => {
+  const changed = () => {
     const at = source()
-    const spec = props.where?.spec
-    return at && spec && props.where?.changed.includes(at.path) ? spec : undefined
+    return at && props.where?.changed.includes(at.path) ? at.path : undefined
   }
   const blob = () => {
     const at = source()
@@ -50,7 +55,7 @@ export function PartSource(props: { code: PartCode; where?: ArchitectureCode }) 
   return (
     <div class="space-y-1 px-3 pt-2" data-architect-part-code={props.code.status}>
       <Show when={source()}>
-        {(at) => (
+        {(_at) => (
           <Switch
             fallback={
               <span class={chipClass} data-architect-source={label()} title={label()}>
@@ -58,23 +63,18 @@ export function PartSource(props: { code: PartCode; where?: ArchitectureCode }) 
               </span>
             }
           >
-            <Match when={inReview()}>
-              {(spec) => (
+            <Match when={changed()}>
+              {(path) => (
                 <Button
-                  aria-label={`Open ${label()} in Review`}
+                  aria-label={`Open ${label()} in the Diff tab`}
                   class={cn(
                     chipClass,
                     'h-auto justify-start font-normal hover:border-brand/50 hover:text-foreground',
                   )}
                   data-architect-source={label()}
-                  onClick={() =>
-                    events.emit('review:open', {
-                      spec: spec(),
-                      at: { file: at().path, line: at().line ?? 1 },
-                    })
-                  }
+                  onClick={() => revealInDiff(props.branch, path())}
                   size={null}
-                  title={`Open ${label()} in Review, in the branch's change`}
+                  title={`Open ${label()} in the Diff tab, in the branch's change`}
                   type="button"
                   variant={null}
                 >

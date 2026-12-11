@@ -52,6 +52,7 @@ async function reopen(
     implement: () => {},
     need: (api: { name: string }) => (api.name === Exec.name ? localExec : {}),
     want: () => undefined,
+    react: () => {},
     projectSettings: async () => ({ isolates: { worktree: { ...worktree, setup: commands } } }),
     extensions: () => [{ name: 'workspaces', enabled: true }],
     resource<T>(key: string, create: () => T): T {
@@ -102,7 +103,7 @@ it('clears and reruns a configured add command a crash interrupted', async () =>
     const host = { ...prepared, harness: () => opened.harness, metadata: (await import('./server/metadata.ts')).Metadata,
       projectSettings: async () => ({ isolates: { worktree: ${JSON.stringify(worktree)} } }),
       extensions: () => [{ name: 'workspaces', enabled: true }],
-      implement: () => {}, need: (api) => (api.name === 'exec' ? createExec(localProtocol, () => undefined) : {}), want: () => undefined,
+      implement: () => {}, need: (api) => (api.name === 'exec' ? createExec(localProtocol, () => undefined) : {}), want: () => undefined, react: () => {},
       resource: (key, create) => { if (!resources.has(key)) resources.set(key, create()); return resources.get(key) },
       onOpen: () => {}, onClose: () => {} };
     prepared.registry.install(extension(host));
@@ -170,7 +171,7 @@ it.each(['symlinked home mid-setup', 'branch creation before registration'])(
     const host = { ...prepared, harness: () => opened.harness, metadata: (await import('./server/metadata.ts')).Metadata,
       projectSettings: async () => ({ isolates: { worktree: { setup: ${JSON.stringify(commands)} } } }),
       extensions: () => [{ name: 'workspaces', enabled: true }],
-      implement: () => {}, need: (api) => (api.name === 'exec' ? createExec(localProtocol, () => undefined) : {}), want: () => undefined,
+      implement: () => {}, need: (api) => (api.name === 'exec' ? createExec(localProtocol, () => undefined) : {}), want: () => undefined, react: () => {},
       resource: (key, create) => { if (!resources.has(key)) resources.set(key, create()); return resources.get(key) },
       onOpen: () => {}, onClose: () => {} };
     prepared.registry.install(extension(host));

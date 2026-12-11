@@ -17,7 +17,6 @@ import {
   errorMessage,
   events,
   keepLast,
-  openPanel,
   shortenPath,
   ROOT,
   useAction,
@@ -30,13 +29,8 @@ import {
   writingAs,
 } from '@/sdk/solid'
 import { DEFAULT_FAMILY } from '../../lib/families.shared.ts'
-import {
-  agentsPanel,
-  FamilyLabel,
-  ModelSelect,
-  refreshFamilies,
-  useFamilies,
-} from '../models/ui.solid.tsx'
+import { FamilyLabel, ModelSelect, refreshFamilies, useFamilies } from '../models/ui.solid.tsx'
+import { openSettings } from '../settings/ui.solid.tsx'
 import {
   CacheField,
   Field,
@@ -76,7 +70,7 @@ export function Tag(props: { children: JSX.Element; class?: string }) {
   return (
     <span
       class={cn(
-        'shrink-0 rounded-sm border border-border/80 px-1 text-[10px] leading-4 text-muted-foreground',
+        'shrink-0 rounded-sm border border-border/80 px-1 text-[0.625rem] leading-4 text-muted-foreground',
         props.class,
       )}
     >
@@ -104,7 +98,6 @@ interface Draft {
   preservedDenyTools: string[]
   skills: string[] | null
   resident: boolean
-  chapters: NonNullable<DefinitionFields['chapters']>
   isolate: 'none' | 'worktree'
   fast: boolean
   summaries: boolean
@@ -121,7 +114,6 @@ const draftOf = (definition?: Shown['definition'], name = ''): Draft => ({
   preservedDenyTools: definition?.denyTools ?? [],
   skills: definition?.skills ?? null,
   resident: definition?.resident ?? false,
-  chapters: definition?.chapters ?? 'continue',
   isolate: definition?.isolate ?? 'none',
   fast: definition?.fast ?? false,
   summaries: definition?.summaries ?? true,
@@ -147,7 +139,6 @@ const frontmatterOf = (draft: Draft): DefinitionFields => {
     ...(denyTools.length ? { denyTools } : {}),
     ...(draft.skills ? { skills: [...draft.skills] } : {}),
     resident: draft.resident,
-    ...(draft.chapters === 'fresh' ? { chapters: draft.chapters } : {}),
     ...(draft.isolate === 'worktree' ? { isolate: 'worktree' } : {}),
     ...(draft.fast ? { fast: true } : {}),
     ...(draft.summaries ? {} : { summaries: false }),
@@ -155,9 +146,14 @@ const frontmatterOf = (draft: Draft): DefinitionFields => {
   }
 }
 
+const hasProjectScope = (discovery: Discovery) =>
+  discovery.projectSetup === 'trusted' && discovery.scopes.project !== discovery.scopes.user
+
 function overlayScope(overlays: string[] | undefined, discovery: Discovery): Scope | undefined {
   if (!overlays?.length) return undefined
-  return overlays.at(-1)?.startsWith(`${discovery.scopes.project}/`) ? 'project' : 'user'
+  return hasProjectScope(discovery) && overlays.at(-1)?.startsWith(`${discovery.scopes.project}/`)
+    ? 'project'
+    : 'user'
 }
 
 export async function moveDefinition(name: string, family: string, discovery: Discovery) {
@@ -166,11 +162,7 @@ export async function moveDefinition(name: string, family: string, discovery: Di
   if (!shown.definition) throw new Error(`${name} fails to parse: open it to fix it`)
   const scope =
     overlayScope(shown.definition.overlays, discovery) ??
-    (shown.source === 'builtin'
-      ? discovery.projectSetup === 'trusted'
-        ? 'project'
-        : 'user'
-      : shown.source)
+    (shown.source === 'builtin' ? (hasProjectScope(discovery) ? 'project' : 'user') : shown.source)
   const draft = { ...draftOf(shown.definition), family, model: null }
   await writingAs(writer, () =>
     api.action(SaveDefinitionAction, {
@@ -244,7 +236,7 @@ function DefinitionLoader(props: {
         <>
           <DialogTitle class="sr-only">Agent definition</DialogTitle>
           <DialogDescription class="sr-only">Loading the definition</DialogDescription>
-          <p class="m-auto font-mono text-[12px] text-muted-foreground">
+          <p class="m-auto font-mono text-[0.75rem] text-muted-foreground">
             {shown?.error() ? errorMessage(shown.error()) : 'Loading…'}
           </p>
         </>
@@ -282,8 +274,7 @@ function DefinitionForm(props: {
     untrack(
       () =>
         overlayScope(overlays(), props.discovery) ??
-        (source() === 'user' ||
-        (source() !== 'project' && props.discovery.projectSetup !== 'trusted')
+        (source() === 'user' || (source() !== 'project' && !hasProjectScope(props.discovery))
           ? 'user'
           : 'project'),
     ),
@@ -386,14 +377,14 @@ function DefinitionForm(props: {
       <header class="flex items-start gap-3 border-b border-border/70 px-5 py-3.5">
         <Bot class="mt-0.5 size-4.5 shrink-0 text-brand" />
         <div class="min-w-0 flex-1">
-          <DialogTitle class="flex items-center gap-2 font-mono text-[14px] font-medium">
+          <DialogTitle class="flex items-center gap-2 font-mono text-[0.875rem] font-medium">
             {name() || 'New definition'}
             <Show when={source()}>{(value) => <Tag>{sourceLabel[value()]}</Tag>}</Show>
             <Show when={creating()}>
               <Tag class="border-brand/40 text-brand">new</Tag>
             </Show>
           </DialogTitle>
-          <DialogDescription class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+          <DialogDescription class="mt-0.5 truncate font-mono text-[0.6875rem] text-muted-foreground">
             {props.shown && !creating()
               ? display(props.shown.path)
               : 'A profile subagents and automations run with: model, thinking, tools, isolate, and instructions.'}
@@ -402,11 +393,11 @@ function DefinitionForm(props: {
         <Show when={props.shown?.definition && !creating()}>
           <Button
             aria-label="Duplicate this definition"
-            class="h-7 gap-1.5 px-2 font-mono text-[11.5px]"
+            class="h-7 gap-1.5 px-2 font-mono text-[0.7188rem]"
             onClick={() => {
               setCreating(true)
               set({ name: `${name()}-copy` })
-              if (props.discovery.projectSetup !== 'trusted') setScope('user')
+              if (!hasProjectScope(props.discovery)) setScope('user')
             }}
             size="sm"
             title="Start a new definition from this one"
@@ -427,7 +418,7 @@ function DefinitionForm(props: {
       </header>
       <Show when={props.shown?.invalid}>
         {(invalid) => (
-          <div class="flex items-start gap-2 border-b border-error/30 bg-error/8 px-5 py-2 text-[12px] text-error">
+          <div class="flex items-start gap-2 border-b border-error/30 bg-error/8 px-5 py-2 text-[0.75rem] text-error">
             <TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
             <p class="min-w-0 leading-snug">
               <span class="font-mono">{display(invalid().path)}</span> fails to parse:{' '}
@@ -456,7 +447,7 @@ function DefinitionForm(props: {
                 value={draft.name}
               />
               <Show when={nameError()}>
-                <p class="text-[11.5px] text-error">{nameError()}</p>
+                <p class="text-[0.7188rem] text-error">{nameError()}</p>
               </Show>
             </Field>
           </Show>
@@ -477,8 +468,8 @@ function DefinitionForm(props: {
                 when={pinning()}
                 fallback={
                   <>
-                    Families and who runs on each are set in the{' '}
-                    <TextButton onClick={() => openPanel(agentsPanel)}>Agents panel</TextButton>.{' '}
+                    Families and who runs on each are set in{' '}
+                    <TextButton onClick={() => openSettings('agents')}>Settings</TextButton>.{' '}
                     <TextButton onClick={() => setPinning(true)}>Pin a model</TextButton> instead.
                   </>
                 }
@@ -498,13 +489,13 @@ function DefinitionForm(props: {
             <Show
               when={pinning()}
               fallback={
-                <div class={cn(inputClass, 'flex items-center font-mono text-[12px]')}>
+                <div class={cn(inputClass, 'flex items-center font-mono text-[0.75rem]')}>
                   <FamilyLabel family={draft.family ?? DEFAULT_FAMILY} />
                 </div>
               }
             >
               <ModelSelect
-                class={cn(inputClass, 'text-[12px]')}
+                class={cn(inputClass, 'text-[0.75rem]')}
                 compact
                 inherit={
                   familyModel() ? `inherit · ${familyModel()?.modelId}` : 'inherit · its model'
@@ -541,23 +532,10 @@ function DefinitionForm(props: {
           <ToggleField
             label="Standing agent"
             text="Available by name"
-            hint="One conversation per chapter, addressed by @name. Its isolate setting is ignored."
+            hint="One conversation, addressed by @name. Its isolate setting is ignored."
             value={draft.resident}
             onChange={(resident) => set({ resident })}
           />
-          <Show when={draft.resident}>
-            <Field label="New chapter">
-              <Segmented
-                label="New chapter"
-                onChange={(chapters) => set({ chapters })}
-                options={[
-                  { value: 'continue', label: 'Continue with a recap' },
-                  { value: 'fresh', label: 'Start fresh' },
-                ]}
-                value={draft.chapters}
-              />
-            </Field>
-          </Show>
           <ToggleField
             label="Automatic summaries"
             text="Title and reply activity"
@@ -605,7 +583,7 @@ function DefinitionForm(props: {
         <div class="flex min-h-[20rem] min-w-0 flex-1 flex-col gap-1.5">
           <div class="section-label">Instructions</div>
           <Show when={overlays().length > 0 && !shadowedOverlay()}>
-            <p class="text-[11.5px] text-muted-foreground">
+            <p class="text-[0.7188rem] text-muted-foreground">
               Edit the {scope()} additions or append new instructions. Leave inherited text
               unchanged.
             </p>
@@ -626,11 +604,13 @@ function DefinitionForm(props: {
             options={[
               {
                 value: 'project',
-                disabled: props.discovery.projectSetup !== 'trusted',
+                disabled: !hasProjectScope(props.discovery),
                 title:
-                  props.discovery.projectSetup === 'trusted'
-                    ? "This project's .ultimate/agents, shared with its team"
-                    : "Choose this project's local setup first (Extensions panel)",
+                  props.discovery.projectSetup !== 'trusted'
+                    ? "Choose this project's local setup first (Extensions panel)"
+                    : props.discovery.scopes.project === props.discovery.scopes.user
+                      ? "This project's .ultimate/agents is ~/.ultimate/agents"
+                      : "This project's .ultimate/agents, shared with its team",
               },
               { value: 'user', title: 'Your ~/.ultimate/agents, in every project' },
             ]}
@@ -640,7 +620,7 @@ function DefinitionForm(props: {
         <Tooltip type="description">
           <TooltipTrigger
             aria-label="Definition file path"
-            class="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
+            class="min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-muted-foreground"
             render={(trigger) => <span {...trigger} />}
           >
             {display(target())}
@@ -671,7 +651,7 @@ function DefinitionForm(props: {
               fallback={
                 <Button
                   aria-label="Review deletion of definition"
-                  class="h-7 gap-1.5 px-2 text-[12px] text-muted-foreground hover:text-error"
+                  class="h-7 gap-1.5 px-2 text-[0.75rem] text-muted-foreground hover:text-error"
                   disabled={!!pending()}
                   onClick={() => setConfirming(true)}
                   size="sm"
@@ -683,7 +663,7 @@ function DefinitionForm(props: {
                 </Button>
               }
             >
-              <span class="flex items-center gap-1 text-[12px]">
+              <span class="flex items-center gap-1 text-[0.75rem]">
                 {afterDeletionLabel()
                   ? `Delete it? The ${afterDeletionLabel()} one applies again.`
                   : 'Delete it?'}
@@ -712,7 +692,7 @@ function DefinitionForm(props: {
         </Show>
         <Button
           aria-label="Cancel definition editing"
-          class="h-7 px-3 text-[12px]"
+          class="h-7 px-3 text-[0.75rem]"
           onClick={() => props.close()}
           size="sm"
           variant="ghost"
@@ -721,7 +701,7 @@ function DefinitionForm(props: {
         </Button>
         <Button
           aria-label="Save agent definition"
-          class="h-7 px-3 text-[12px]"
+          class="h-7 px-3 text-[0.75rem]"
           disabled={!canSave()}
           onClick={(_, details) => save(details.source)}
           size="sm"
@@ -730,7 +710,7 @@ function DefinitionForm(props: {
           {pending() === 'save' ? 'Saving…' : 'Save'}
         </Button>
         <Show when={error()}>
-          <p class="basis-full font-mono text-[11.5px] leading-snug break-words text-error">
+          <p class="basis-full font-mono text-[0.7188rem] leading-snug break-words text-error">
             {error()}
           </p>
         </Show>
@@ -742,7 +722,7 @@ function DefinitionForm(props: {
 function TextButton(props: { onClick: () => void; children: string }) {
   return (
     <Button
-      class="inline h-auto text-left text-[11.5px] font-normal text-foreground hover:underline"
+      class="inline h-auto text-left text-[0.7188rem] font-normal text-foreground hover:underline"
       onClick={() => props.onClick()}
       size={null}
       variant={null}

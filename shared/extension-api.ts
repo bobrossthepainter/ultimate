@@ -44,15 +44,12 @@ export const defaultOff: readonly string[] = [
   'tailscale',
   'ssh-exec',
   'lifecycle',
-  'health',
   'classify',
-  'phase',
   'sounds',
   'voice-chatgpt',
   'antigravity-provider',
   'push',
   'diagrams',
-  'viewers',
   'showme',
 ]
 

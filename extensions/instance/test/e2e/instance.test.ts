@@ -119,6 +119,7 @@ async function fixture({ foreign = false } = {}) {
     system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
     metadata: Metadata,
     emit,
+    react: () => {},
     ...apis(services),
     extensions: () => [{ name: 'workspaces', enabled: true }],
     resource<T>(key: string, create: () => T): T {
@@ -134,7 +135,6 @@ async function fixture({ foreign = false } = {}) {
   services.set('conversations', {
     concluded: async () => new Set(),
     summaryModel: async () => undefined,
-    requestSummary: async () => {},
     setAutomaticSummaries,
     setStanding,
   } satisfies Partial<ConversationsService>)

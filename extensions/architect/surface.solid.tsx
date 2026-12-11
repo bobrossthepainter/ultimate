@@ -1017,7 +1017,13 @@ function VersionBody(props: { diagram: Accessor<ArchitectureDiagram>; own: Versi
                             diagram().code?.[current().part.part]
                           }
                         >
-                          {(code) => <PartSource code={code()} where={props.own.version.code} />}
+                          {(code) => (
+                            <PartSource
+                              branch={props.own.branch}
+                              code={code()}
+                              where={props.own.version.code}
+                            />
+                          )}
                         </Show>
                       }
                       initial={editing()?.text}

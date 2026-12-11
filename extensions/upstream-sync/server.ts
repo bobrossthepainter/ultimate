@@ -294,8 +294,6 @@ export default function upstreamSync(host: ExtensionHost) {
   return defineExtension({ name: 'upstream-sync' })
 }
 
-export const userActions = ['merge']
-
 export const actions = {
   state: implementAction(StateAction, (_args, { host }) => currentState(host)),
   check: implementAction(CheckAction, async (_args, { host }) => {
