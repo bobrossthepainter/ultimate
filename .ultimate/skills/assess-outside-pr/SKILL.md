@@ -68,8 +68,8 @@ the draft assumed, rewrite the draft to fit it and store it again, without askin
 ## 5. Merge, if it merges
 
 After the go, keep the `--no-ff` merge from step 2 so the author's commits stay as they are (no squash, rebase or
-amend). Fixes of your own go in separate commits after the merge; one that works around something names its origin
-(the PR number, the upstream issue) and intent in its commit message and adds a regression test that fails without it, never a code comment (AGENTS.md
+amend). Fixes of your own go in separate commits after the merge; one that works around something gives its reason
+(the PR number, the upstream issue) in its commit message and a regression test, never a code comment (AGENTS.md
 "Review quality").
 
 Once the merge's checks pass, run one `reviewer` on the immutable range `<base>..<head>`, base the

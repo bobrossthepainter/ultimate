@@ -8,24 +8,21 @@ description: 'Check the running Ultimate host after a landing card arrives, befo
 This instance self-hosts on `main` from its own checkout, so the landing card is one line,
 `#<id> <title> landed as <sha> on main · pushed · restarts the host`, then its divergence. It says what was merged; it
 does not prove the host runs it. Read it back, then report only what you
-read back: the sha, the errors, the models, the proof.
+read back (memory `verify-cross-project-status`): the sha, the errors, the models, the proof.
 
 ## Steps
 
 1. **Clone:** the host clone is on the card's sha and clean (`git log --oneline -1`, `git status --short`).
 2. **Restart:** a card with `restarts the host` restarts it by itself after the landing's `pnpm install`;
-   everything else reloads on its own. Check the generation went up; report a missing restart. Each swapped-in core
-   backs up the database first (`<home>/backups/pre-swap-*.sqlite`, `docs/running.md`).
-3. **`bin/` changed:** the supervisor runs the old code until the user restarts it (`pnpm start`); a core restart does
-   not apply it. Tell the user, separately from any core restart.
-4. **Health, after any restart:** the build generation went up and left no facet out, no extension has a load
+   everything else reloads on its own. Check the generation went up; report a missing restart.
+3. **Health, after any restart:** the build generation went up and left no facet out, no extension has a load
    error, Claude Code is logged in with its models, and your own model in `pi.agent` is the one you expect.
-5. **Feature proof:** one read that shows the landed behaviour itself: the file on main, a document, an action's
+4. **Feature proof:** one read that shows the landed behaviour itself: the file on `main`, a document, an action's
    result, the served bundle, a screenshot. Never the card's word alone.
 
 ## One snippet
 
-Run it in codemode; it returns steps 1 and 4 as one small object. Add the feature proof by hand.
+Run it in codemode after any restart; it returns steps 1 and 3 as one small object. Add the feature proof by hand.
 
 ```js
 const sh = async (command) => {
@@ -41,10 +38,6 @@ const claudeCode = JSON.parse(
   ),
 )
 const ext = await ultimate.extensions()
-const previews = (await tools.action({ extension: 'instance', action: 'list' })).filter(
-  (i) => i.running,
-)
-const busy = (await ultimate.conversations()).filter((c) => c.busy && !c.concluded)
 return {
   clone,
   build: {
@@ -56,16 +49,13 @@ return {
   extensionErrors: ext.filter((e) => e.server?.error).map((e) => `${e.name}: ${e.server.error}`),
   claudeCode,
   model: (await ultimate.doc('pi.agent')).model,
-  previews: previews.map((i) => `${i.url} #${i.conversationId}`),
-  busy: busy.map((c) => `#${c.id} ${c.title ?? ''}`),
 }
 ```
 
 `ultimate.system()` gives the host's clone (`code.ultimateRoot`) and URL (`process.url`). `/api/models` is large;
-keep it in `jq`, out of your context. Run the snippet before a restart (previews and busy branches) and again after it (build and health).
+keep it in `jq`, out of your context.
 
 ## Report
 
-The landed sha, whether it restarted and why, the backup path when one was taken, a pending supervisor restart, the
-health line (`generation`, extension errors, Claude Code models,
+The landed sha, whether it restarted and why, the health line (`generation`, extension errors, Claude Code models,
 own model), the feature proof, and anything unverified named as such.
