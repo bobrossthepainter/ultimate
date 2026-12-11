@@ -252,7 +252,7 @@ describe('main -> v2 migration', () => {
 
     const chapter2Dir = join(home, CHAPTERS_DIR, 'second-chapter')
     await mkdir(chapter2Dir, { recursive: true })
-    let keepWarmTaskId!: TaskId
+    let phaseTaskId!: TaskId
     await createUncheckpointedChapterDb(join(chapter2Dir, 'state.sqlite'), async (opened) => {
       await opened.harness.commit(async (tx) => {
         await tx.appendEntry(ROOT_CONVERSATION_ID, {
@@ -261,8 +261,8 @@ describe('main -> v2 migration', () => {
         })
         const todos = await tx.doc(LegacyTodosV1, ROOT_CONVERSATION_ID)
         todos.items.push({ id: todos.next++, text: 'Carry from chapter 2', owner: 'user', at: 1 })
-        keepWarmTaskId = await tx.createTask(
-          legacyTask('keep-warm.ping'),
+        phaseTaskId = await tx.createTask(
+          legacyTask('phase.classify'),
           {},
           {
             ownership: { kind: 'conversation' },
@@ -338,8 +338,8 @@ describe('main -> v2 migration', () => {
       { id: 'chapter-2-trace-wal' },
     ])
 
-    // Orphan keep-warm.ping task settled as orphaned.
-    const orphanState = await run.opened.harness.commit((tx) => tx.task(keepWarmTaskId), context)
+    // Orphan phase.classify task settled as orphaned.
+    const orphanState = await run.opened.harness.commit((tx) => tx.task(phaseTaskId), context)
     expect(orphanState?.state).toEqual({
       status: 'terminal',
       outcome: { status: 'orphaned', reason: 'missing_task' },
@@ -563,12 +563,13 @@ describe('main -> v2 migration', () => {
       faux: fauxProvider(),
     })
     const seeded = await seeder.open(false)
-    let keepWarmId!: TaskId
+    let phaseId!: TaskId
     let acpAnchorId!: TaskId
     let acpTurnId!: TaskId
     let mixedDeletedOwnerId!: TaskId
     let survivingOwnedChildId!: TaskId
     let customTaskId!: TaskId
+    let keepWarmId!: TaskId
     let firedDeliveryId!: TaskId
     let retiredDeliveryId!: TaskId
     let scriptDeliveryId!: TaskId
@@ -638,8 +639,8 @@ describe('main -> v2 migration', () => {
       }
 
       // Deleted-kind tasks (including nested parent -> child) + a non-deleted custom task
-      keepWarmId = await tx.createTask(
-        legacyTask('keep-warm.ping'),
+      phaseId = await tx.createTask(
+        legacyTask('phase.classify'),
         {},
         {
           ownership: { kind: 'conversation' },
@@ -676,6 +677,15 @@ describe('main -> v2 migration', () => {
         {
           ownership: { kind: 'task', taskId: mixedDeletedOwnerId },
           conversationId: ROOT_CONVERSATION_ID,
+        },
+      )
+      keepWarmId = await tx.createTask(
+        legacyTask('keep-warm.ping'),
+        {},
+        {
+          ownership: { kind: 'conversation' },
+          conversationId: ROOT_CONVERSATION_ID,
+          background: true,
         },
       )
       customTaskId = await tx.createTask(
@@ -773,16 +783,17 @@ describe('main -> v2 migration', () => {
     // Deleted-kind tasks orphaned; custom task AND mixed-kind deleted owner with surviving child stay untouched!
     const states = await run.opened.harness.commit(
       async (tx) => ({
-        keepWarm: (await tx.task(keepWarmId))?.state,
+        phase: (await tx.task(phaseId))?.state,
         acpAnchor: (await tx.task(acpAnchorId))?.state,
         acpTurn: (await tx.task(acpTurnId))?.state,
         mixedOwner: (await tx.task(mixedDeletedOwnerId))?.state,
         survivingChild: (await tx.task(survivingOwnedChildId))?.state,
         custom: (await tx.task(customTaskId))?.state,
+        keepWarm: (await tx.task(keepWarmId))?.state,
       }),
       context,
     )
-    expect(states.keepWarm).toEqual({
+    expect(states.phase).toEqual({
       status: 'terminal',
       outcome: { status: 'orphaned', reason: 'missing_task' },
     })
@@ -797,6 +808,7 @@ describe('main -> v2 migration', () => {
     expect(states.mixedOwner?.status).not.toBe('terminal')
     expect(states.survivingChild?.status).not.toBe('terminal')
     expect(states.custom?.status).not.toBe('terminal')
+    expect(states.keepWarm?.status).not.toBe('terminal')
 
     // Deliver v1 tasks migrated and completed without faulting: 'fired' schedule delivers; 'escalated' and script retire.
     await until(async () => {
@@ -943,10 +955,10 @@ describe('main -> v2 migration', () => {
       faux: fauxProvider(),
     })
     const seeded = await seeder.open(false)
-    let keepWarmId!: TaskId
+    let phaseId!: TaskId
     await seeded.harness.commit(async (tx) => {
-      keepWarmId = await tx.createTask(
-        legacyTask('keep-warm.ping'),
+      phaseId = await tx.createTask(
+        legacyTask('phase.classify'),
         {},
         {
           ownership: { kind: 'conversation' },
@@ -966,7 +978,7 @@ describe('main -> v2 migration', () => {
     })
     const crashed = await firstBoot.open(false)
     expect(existsSync(join(home, V2_MIGRATION_MARKER))).toBe(true)
-    const orphanAfterFirst = await crashed.harness.commit((tx) => tx.task(keepWarmId), context)
+    const orphanAfterFirst = await crashed.harness.commit((tx) => tx.task(phaseId), context)
     expect(orphanAfterFirst?.state).toEqual({
       status: 'terminal',
       outcome: { status: 'orphaned', reason: 'missing_task' },
