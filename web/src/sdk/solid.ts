@@ -8,6 +8,7 @@ export {
   defineWebExtension,
   docRef,
   events,
+  holdBundleSwitch,
   notify,
   provide,
   ROOT,

@@ -7,8 +7,15 @@ import {
   api,
   cn,
   column,
+  composerDraft,
   ComposerRedirect,
+  Contribution,
+  Dictation,
+  fillComposer,
+  holdBundleSwitch,
+  provisionsOf,
   useConversation,
+  useExtensions,
   useExternal,
   writingAs,
 } from '@/sdk/solid'
@@ -21,6 +28,7 @@ import type { Answer, Loop, Phase } from './loop.web.ts'
 import { HandoverAction } from './refs.ts'
 import { cell } from '../../lib/cell.web.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
+import { deadline } from '../../lib/timers.shared.ts'
 
 function answerOf(entry: EntryRecord): Answer | undefined {
   const message = entry.model?.[0]
@@ -66,7 +74,20 @@ function loopFor(id: ConversationId) {
     stopSpeaking: () => {
       if (speech.state.get().key === speaking) stop()
     },
+    keep: (text) => {
+      const draft = composerDraft(id).text.trimEnd()
+      fillComposer(id, draft ? `${draft} ${text}` : text)
+    },
   })
+  let release: (() => void) | undefined
+  loop.phase.subscribe(() => {
+    if (loop.phase.get() === 'off') {
+      const held = release
+      release = undefined
+      if (held) void loop.settled().then(held)
+    } else release ??= holdBundleSwitch()
+  })
+  addEventListener('pagehide', () => loop.stop())
   loop.phase.subscribe(bump)
   loop.heard.subscribe(bump)
   loop.error.subscribe(bump)
@@ -133,34 +154,17 @@ export function HandsFreeComposer(props: SolidComposerProps) {
     return () => document.removeEventListener('visibilitychange', visible)
   })
 
-  const toggle = () => {
-    const current = loop()
-    if (!current) return
-    if (phase() !== 'off') return current.stop()
-    for (const each of loops.values()) if (each !== current) each.stop()
-    current.start()
-  }
   return (
     <>
-      <Show when={id() !== undefined}>
+      <Show when={id() !== undefined && phase() !== 'off'}>
         <div class={cn(column(props.dock), 'pb-1.5')} data-hands-free={phase()}>
-          <div
-            class={cn(
-              'flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1 font-mono text-[0.6875rem] text-muted-foreground',
-              phase() === 'off' ? 'border-transparent' : 'border-border/70 bg-muted/30',
-            )}
-          >
-            <Toggle
-              aria-label="Hands-free"
-              class="h-7 shrink-0 gap-1.5 rounded-full px-2.5 font-mono text-[0.6875rem] font-normal text-muted-foreground hover:text-foreground data-pressed:bg-brand/15 data-pressed:text-brand pointer-coarse:h-9"
-              onPressedChange={toggle}
-              pressed={phase() !== 'off'}
+          <div class="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 font-mono text-[0.6875rem] text-muted-foreground">
+            <Button
+              aria-label="Stop hands-free"
+              class="h-7 shrink-0 gap-1.5 rounded-full bg-brand/15 px-2.5 font-mono text-[0.6875rem] font-normal text-brand hover:bg-brand/25 hover:text-brand pointer-coarse:h-9"
+              onClick={() => loop()?.stop()}
               size={null}
-              title={
-                phase() === 'off'
-                  ? 'Talk hands-free: pauses keep listening; say "send it" or "your turn" to send. Answers are read aloud.'
-                  : 'Stop hands-free'
-              }
+              title="Stop hands-free"
               variant="ghost"
             >
               <AudioLines
@@ -168,10 +172,8 @@ export function HandsFreeComposer(props: SolidComposerProps) {
                 class={cn('size-3.5', phase() === 'listening' && 'motion-safe:animate-pulse')}
               />
               {label[phase()]}
-              <Show when={phase() !== 'off'}>
-                <X aria-hidden="true" class="size-3" />
-              </Show>
-            </Toggle>
+              <X aria-hidden="true" class="size-3" />
+            </Button>
             <span
               class={cn('min-w-0 flex-1 truncate', error() && 'text-error')}
               data-hands-free-heard
@@ -213,6 +215,91 @@ export function HandsFreeComposer(props: SolidComposerProps) {
         </div>
       </Show>
       {props.core}
+    </>
+  )
+}
+
+type DictationProps = NonNullable<typeof Dictation.input>
+
+export function HandsFreeMic(props: DictationProps) {
+  const extensions = useExtensions()
+  const redirected = useContext(ComposerRedirect)
+  const mic = createMemo(() =>
+    provisionsOf(extensions(), Dictation.point)
+      .filter((provision) => provision.extension !== 'hands-free')
+      .at(-1),
+  )
+  const id = () =>
+    redirected() || props.sink || props.conversation === undefined ? undefined : props.conversation
+  const version = useExternal(changed.get, changed.subscribe)
+  const shownLoop = () => {
+    version()
+    const shown = id()
+    return shown === undefined ? undefined : loops.get(shown)
+  }
+  const running = () => (shownLoop()?.phase.get() ?? 'off') !== 'off'
+  const kept = () => {
+    const loop = shownLoop()
+    return loop?.phase.get() === 'off' ? loop.error.get() : undefined
+  }
+  createEffect(kept, (message) =>
+    message ? deadline(8000, () => shownLoop()?.error.set(undefined)) : undefined,
+  )
+  const start = () => {
+    const shown = id()
+    if (shown === undefined) return
+    const current = loopFor(shown)
+    for (const each of loops.values()) if (each !== current) each.stop()
+    current.start()
+  }
+  return (
+    <>
+      <Show when={id() !== undefined}>
+        <Show when={kept()}>
+          {(message) => (
+            <span
+              class="line-clamp-2 min-w-0 font-mono text-[0.6875rem] leading-tight text-muted-foreground"
+              data-hands-free-kept
+              title={message()}
+            >
+              {message()}
+            </span>
+          )}
+        </Show>
+        <Toggle
+          aria-label={running() ? 'Hands-free is on' : 'Start hands-free'}
+          class="size-6 shrink-0 rounded-md text-muted-foreground data-pressed:bg-brand/15 data-pressed:text-brand pointer-coarse:size-9"
+          onPointerDown={(event: PointerEvent) => event.preventDefault()}
+          onPressedChange={(pressed) => (pressed ? start() : shownLoop()?.stop())}
+          pressed={running()}
+          size={null}
+          title={
+            running()
+              ? 'Hands-free is on: tap to stop'
+              : 'Start hands-free: pauses keep listening; say "send it" or "your turn" to send. Answers are read aloud.'
+          }
+          variant="ghost"
+        >
+          <AudioLines aria-hidden="true" class="size-3.5" />
+        </Toggle>
+      </Show>
+      <Show when={mic()} keyed>
+        {(provision) => (
+          <Contribution
+            fallback={(extension, error) => (
+              <span class="font-mono text-[0.6875rem] text-error" role="alert">
+                {extension}: {String(error)}
+              </span>
+            )}
+            item={{
+              extension: provision.extension,
+              version: provision.version,
+              component: provision.use,
+            }}
+            props={props}
+          />
+        )}
+      </Show>
     </>
   )
 }

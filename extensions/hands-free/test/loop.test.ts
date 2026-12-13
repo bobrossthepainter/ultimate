@@ -11,16 +11,25 @@ function fixture(handover: (latest: string) => boolean) {
   let level = 0
   let frame: (() => void) | undefined
   const sinks: Sink[] = []
+  const ends: (() => Promise<void>)[] = []
   const said: string[] = []
+  const kept: string[] = []
   const deps = {
     press: (sink: Sink): Take => {
       sinks.push(sink)
       const recorded: Recorded = { blob: new Blob(), seconds: 2, spoke: true, envelope: [] }
+      let done = false
+      const end = () => {
+        if (done) return Promise.resolve()
+        done = true
+        return sink.finish(recorded, false)
+      }
+      ends.push(end)
       return {
-        active: () => true,
+        active: () => !done,
         started: Promise.resolve(),
-        release: () => sink.finish(recorded, false),
-        cancel: async () => {},
+        release: end,
+        cancel: async () => void (done = true),
       }
     },
     onLevel: (listener: () => void) => {
@@ -36,6 +45,7 @@ function fixture(handover: (latest: string) => boolean) {
     submit: vi.fn<(text: string) => Promise<void>>(async () => {}),
     speak: vi.fn<(answer: Answer) => Promise<void>>(async () => {}),
     stopSpeaking: vi.fn<() => void>(),
+    keep: (text: string) => void kept.push(text),
   }
   const loop = createLoop(deps)
   const advance = (ms: number, loud: boolean) => {
@@ -52,7 +62,7 @@ function fixture(handover: (latest: string) => boolean) {
     await until(() => said.length === 0)
     await settled()
   }
-  return { loop, deps, sinks, speakThenPause }
+  return { loop, deps, sinks, ends, said, kept, advance, speakThenPause }
 }
 
 it('keeps listening through pauses, sends on a spoken hand-over, reads the answer, then listens again', async () => {
@@ -109,4 +119,31 @@ it('a failed send keeps the words and listens again', async () => {
   expect(loop.phase.get()).toBe('listening')
   expect(loop.heard.get()).toBe('Ship it. Your turn')
   expect(loop.error.get()).toBe('Conversation #7 is concluded')
+})
+
+it('a stop keeps what was heard and the cut recording in the box, unsent', async () => {
+  const { loop, deps, said, kept, advance, speakThenPause } = fixture(() => false)
+  loop.start()
+  await speakThenPause('Move the button next to the mic')
+  said.push('and keep the pill to one line')
+  advance(1000, true)
+  loop.stop()
+  await loop.settled()
+  expect(kept).toEqual(['Move the button next to the mic', 'and keep the pill to one line'])
+  expect(loop.error.get()).toBe('Hands-free stopped: what it heard is kept in the box')
+  expect(deps.submit).not.toHaveBeenCalled()
+})
+
+it('a microphone that ends on its own still transcribes the take and keeps everything', async () => {
+  const { loop, ends, said, kept, advance, speakThenPause } = fixture(() => false)
+  loop.start()
+  await speakThenPause('First part')
+  said.push('second part')
+  advance(500, true)
+  await ends.at(-1)!()
+  expect(kept).toEqual(['First part', 'second part'])
+  expect(loop.phase.get()).toBe('off')
+  expect(loop.error.get()).toBe(
+    'The microphone stopped: start hands-free again; what it heard is kept in the box',
+  )
 })
