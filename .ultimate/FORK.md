@@ -437,8 +437,9 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Hands-free extension
 
 - Touches: `extensions/hands-free/` (new: a `composer` renderer, the loop in `loop.web.ts`, the `handover` action
-  on classify, its test, README). It uses dictation's `capture` and `transcribe`, read-aloud's `speech` and `prepare`,
-  and edits neither; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
+  on classify, its test, README). It uses dictation's `capture` and `transcribe`, and reads each answer through
+  read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
+  makes reachable; otherwise it edits neither; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
 - Why: v2 removed `voice-live` and side chat's voice turns, which were the user's keyboard-less loop on an iPad. Talk
   with pauses, hand over by voice ("your turn"), hear the answer, talk again. Replaces card 825's side-chat step 1
 - Upstream: candidate (a give-back PR needs the user's go)

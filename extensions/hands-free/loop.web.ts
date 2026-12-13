@@ -8,6 +8,8 @@ const VOICED_LEVEL = 0.12
 
 export type Phase = 'off' | 'listening' | 'sending' | 'waiting' | 'speaking'
 
+export type Answer = { entry: number; text: string }
+
 export type LoopDeps = {
   press(sink: Sink): Take | undefined
   onLevel(listener: () => void): () => void
@@ -16,7 +18,7 @@ export type LoopDeps = {
   transcribe(audio: Recorded): Promise<string>
   handover(said: string, latest: string): Promise<boolean>
   submit(text: string): Promise<void>
-  speak(text: string): Promise<void>
+  speak(answer: Answer): Promise<void>
   stopSpeaking(): void
 }
 
@@ -151,12 +153,12 @@ export function createLoop(deps: LoopDeps) {
       deps.stopSpeaking()
       listen()
     },
-    async answered(text: string | undefined) {
+    async answered(answer: Answer | undefined) {
       if (phase.get() !== 'waiting') return
       const gen = generation
-      if (text) {
+      if (answer) {
         phase.set('speaking')
-        await deps.speak(text).catch((failure: unknown) => live(gen) && failed(failure))
+        await deps.speak(answer).catch((failure: unknown) => live(gen) && failed(failure))
       }
       if (live(gen) && phase.get() !== 'listening') listen()
     },

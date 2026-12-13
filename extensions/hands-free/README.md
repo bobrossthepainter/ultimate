@@ -17,8 +17,9 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
   think?", "work on that"). At confidence 0.6 or more the words heard so far go to the conversation as the person's
   input (`steer` while it runs). **send** next to the words sends them at once. Without classify or its key, every
   stretch shows that error and only **send** sends.
-- **The answer:** once the conversation is idle again, its last assistant message since the send is rewritten for
-  listening (read-aloud's `prepare`) and played by read-aloud's page player, with the shared Speech setting. A final
+- **The answer:** once the conversation is idle again, its last assistant message since the send is read as if its
+  speaker button were tapped (read-aloud's `read`): the text is highlighted as it is spoken, the button and the
+  playback bar follow it, with the shared Speech setting. A final
   message with no text (a tool-only turn) plays nothing. **talk** stops it and listens again; the lock-screen or
   AirPods pause pauses it as for any read-aloud.
 - **Ending:** the pill, two minutes without voice, or a microphone that stops on its own (another app took it, the

@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { until } from '../../../test/helpers.ts'
 import type { Recorded, Sink, Take } from '../../dictation/ui.solid.tsx'
 import { createLoop, PAUSE_MS } from '../loop.web.ts'
+import type { Answer } from '../loop.web.ts'
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -33,7 +34,7 @@ function fixture(handover: (latest: string) => boolean) {
       handover(latest),
     ),
     submit: vi.fn<(text: string) => Promise<void>>(async () => {}),
-    speak: vi.fn<(text: string) => Promise<void>>(async () => {}),
+    speak: vi.fn<(answer: Answer) => Promise<void>>(async () => {}),
     stopSpeaking: vi.fn<() => void>(),
   }
   const loop = createLoop(deps)
@@ -72,8 +73,8 @@ it('keeps listening through pauses, sends on a spoken hand-over, reads the answe
   expect(loop.heard.get()).toBe('')
 
   const recordings = sinks.length
-  await loop.answered('Done: both fixed.')
-  expect(deps.speak).toHaveBeenCalledWith('Done: both fixed.')
+  await loop.answered({ entry: 7, text: 'Done: both fixed.' })
+  expect(deps.speak).toHaveBeenCalledWith({ entry: 7, text: 'Done: both fixed.' })
   expect(loop.phase.get()).toBe('listening')
   expect(sinks.length).toBe(recordings + 1)
 })

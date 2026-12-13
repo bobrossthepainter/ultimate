@@ -15,17 +15,14 @@ import {
 import type { SolidComposerProps } from '@/sdk/solid'
 import { base64, capture } from '../dictation/ui.solid.tsx'
 import { TranscribeAction } from '../dictation/refs.ts'
-import { speech, splitSentences } from '../read-aloud/ui.solid.tsx'
-import { PrepareAction } from '../read-aloud/refs.ts'
+import { read, speech, stop } from '../read-aloud/ui.solid.tsx'
 import { createLoop } from './loop.web.ts'
-import type { Loop, Phase } from './loop.web.ts'
+import type { Answer, Loop, Phase } from './loop.web.ts'
 import { HandoverAction } from './refs.ts'
 import { cell } from '../../lib/cell.web.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 
-const KEY = 'hands-free'
-
-function answerText(entry: EntryRecord) {
+function answerOf(entry: EntryRecord): Answer | undefined {
   const message = entry.model?.[0]
   if (entry.kind !== 'pi.assistant' || message?.role !== 'assistant') return undefined
   if (message.stopReason !== 'stop' || message.content.some((block) => block.type === 'toolCall'))
@@ -33,20 +30,7 @@ function answerText(entry: EntryRecord) {
   const text = message.content
     .flatMap((block) => (block.type === 'text' && block.text.trim() ? [block.text] : []))
     .join('\n\n')
-  return text || undefined
-}
-
-async function speak(text: string) {
-  speech.load(KEY, [], true)
-  for (let section = 0, sections = 1; section < sections; section++) {
-    const prepared = await api.action(PrepareAction, { text, section })
-    sections = prepared.sections
-    if (speech.state.get().key !== KEY) return
-    for (const sentence of splitSentences(prepared.spoken, true).sentences)
-      speech.push(KEY, sentence)
-  }
-  speech.streaming(false)
-  await speech.idle()
+  return text ? { entry: entry.id, text } : undefined
 }
 
 const loops = new Map<ConversationId, Loop>()
@@ -57,6 +41,7 @@ const bump = () => changed.set(changed.get() + 1)
 function loopFor(id: ConversationId) {
   const known = loops.get(id)
   if (known) return known
+  let speaking: string | undefined
   const loop = createLoop({
     press: (sink) => capture.press(sink),
     onLevel: capture.onLevel,
@@ -73,9 +58,13 @@ function loopFor(id: ConversationId) {
     submit: async (text) => {
       await writingAs('person', () => api.submit(text, 'steer', id))
     },
-    speak,
+    speak: async ({ entry, text }) => {
+      read(id, entry, text)
+      speaking = speech.state.get().key
+      await speech.idle()
+    },
     stopSpeaking: () => {
-      if (speech.state.get().key === KEY) speech.stop()
+      if (speech.state.get().key === speaking) stop()
     },
   })
   loop.phase.subscribe(bump)
@@ -129,7 +118,7 @@ export function HandsFreeComposer(props: SolidComposerProps) {
       const replies = entries.filter((entry) => entry.id > since && entry.kind === 'pi.assistant')
       if (busy || !replies.length) return
       seen.set(shown, entries.at(-1)!.id)
-      void loop()?.answered(answerText(replies.at(-1)!))
+      void loop()?.answered(answerOf(replies.at(-1)!))
     },
   )
   createEffect(

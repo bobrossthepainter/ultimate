@@ -16,6 +16,11 @@
 export { speech } from './voice.solid.tsx'
 /** What to show while `state().blocked`: the browser refused to play sound before a tap; the player waits paused for `resume` or `toggle`. */
 export { BLOCKED as SOUND_BLOCKED } from './voice.solid.tsx'
+/**
+ * Read a message as its speaker button does: `read(conversation, entry, text)` with the message's text, so its button,
+ * highlight and the playback bar follow it; `stop()` ends that reading.
+ */
+export { read, stop } from './player.solid.tsx'
 /** The page's speech player and its settings. */
 export type { Speech } from './voice.solid.tsx'
 /** Split streamed reply parts, or one text, into sentences with their paragraphs; `estimate` gives a sentence's seconds. */
