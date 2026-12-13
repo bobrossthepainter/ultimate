@@ -15,12 +15,12 @@ const servedHere = (project: RunningProject, page: Page) =>
 
 export function target(project: RunningProject, page: Page) {
   if (project.current) return undefined
-  if (project.machine) return `${project.url}/`
-  if (onLoopback(page)) return `${project.url}/`
+  const home = '/?conversation='
+  if (project.machine || onLoopback(page)) return project.url + home
   const served = servedHere(project, page)
-  if (served) return `${served}/`
+  if (served) return served + home
   return project.tailnetPort
-    ? `${page.protocol}//${page.hostname}:${project.tailnetPort}/`
+    ? `${page.protocol}//${page.hostname}:${project.tailnetPort}${home}`
     : undefined
 }
 

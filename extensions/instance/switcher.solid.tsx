@@ -15,6 +15,7 @@ import {
   onCaddy,
   previewFrameUrl,
   refetchPreviews,
+  returnToProject,
   show,
   subscribe,
 } from './previews.web.ts'
@@ -42,7 +43,7 @@ export function Switcher() {
       <DropdownMenu
         modal={false}
         onAction={(value) => {
-          if (value === 'project') show(undefined)
+          if (value === 'project') returnToProject()
           else {
             const item = running().find(({ preview }) => previewValue(preview) === value)
             if (item) choose(item)

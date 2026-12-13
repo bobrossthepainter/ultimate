@@ -43,7 +43,7 @@ import type {
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env'
 import { createNodePhotonImages } from '@earendil-works/pi-durable/images/node'
-// Pi upstream: @earendil-works/pi-durable@1.9.0 src/storage/sqlite/node.ts — opens the connection as openNodeSqliteStorage does, keeping the DatabaseSync so ultimate.sql can check its statements. Drop when Pi exposes a statement authorizer.
+// Pi upstream: @earendil-works/pi-durable@1.10.0 src/storage/sqlite/node.ts — opens the connection as openNodeSqliteStorage does, keeping the DatabaseSync so ultimate.sql can check its statements. Drop when Pi exposes a statement authorizer.
 import { NodeSqliteDatabase } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
 import { constants, DatabaseSync } from 'node:sqlite'

@@ -27,7 +27,6 @@ import { ConversationsApi, Release } from '../conversations/api.ts'
 import { Exec } from '../exec/api.ts'
 import { Branches, CheckCache, WorkspacesApi } from './api.ts'
 import {
-  DiskAction,
   GithubAction,
   InfoAction,
   IsolationAction,
@@ -35,7 +34,6 @@ import {
   PendingAction,
   ProgressAction,
   RepoAction,
-  StatsAction,
   SubmissionLanded,
 } from './refs.ts'
 import type { GithubRepo } from './refs.ts'
@@ -133,8 +131,6 @@ export const actions = {
   discard(args: JsonValue, { host }: ActionContext) {
     return serviceFor(host).discard(workspaceId(args), context)
   },
-  stats: implementAction(StatsAction, (_args, { host }) => serviceFor(host).stats(context)),
-  disk: implementAction(DiskAction, (_args, { host }) => serviceFor(host).disk()),
 }
 export async function restartAfterLanding(
   host: Pick<

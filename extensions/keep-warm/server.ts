@@ -59,7 +59,7 @@ import {
   warmWindowEnd,
 } from './due.shared.ts'
 import type { Situation } from './due.shared.ts'
-import { WarmDoc, SetAction, StateAction } from './refs.ts'
+import { PingEvent, WarmDoc, SetAction, StateAction } from './refs.ts'
 import type { WarmDocState, WarmState, Compaction, Ping } from './refs.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 
@@ -545,6 +545,13 @@ function pinger(host: ExtensionHost, replay: Replay) {
             return { status: 'running', checkpoint: { phase: 'attempted' } }
           }
           doc.last = ping
+          await host.emit(
+            tx,
+            PingEvent,
+            ping.error === undefined
+              ? { read: ping.read ?? 0, written: ping.write ?? 0 }
+              : { error: ping.error },
+          )
           if (answer) {
             await host.need(ConversationsApi).accountResponse(tx, id, receipt(answer))
             if (ping.error === undefined)

@@ -1,6 +1,7 @@
 /** Keep warm in the browser: a standing agent's or branch coordinator's policy, overrides and what was done. Browser-safe. */
 import type { ConversationId, TaskId } from '@earendil-works/pi-durable'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
+import { defineEvent } from '../../shared/events.ts'
 
 /** One keep-warm request, recorded as `interrupted` before it is sent. */
 export type Ping = {
@@ -104,3 +105,11 @@ export const SetAction = actionRef<
   },
   WarmState
 >('keep-warm', 'set')
+
+/**
+ * One ping of a warmed conversation's prompt cache, for Activity: `read` and `written` cache tokens when it answered,
+ * `error` when it failed (warming then waits for the next real request).
+ */
+export const PingEvent = defineEvent<{ read: number; written: number } | { error: string }>(
+  'keep-warm.ping',
+)

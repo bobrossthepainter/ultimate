@@ -266,6 +266,9 @@ so branches adding divergences in parallel do not edit the same lines.
   keep-warm case
 - Upstream: given back as PR #410 (https://github.com/HazAT/ultimate/pull/410; supersedes closed #275), still open
   after upstream's cut
+  Upstream brought back a smaller keep-warm in the 2026-12-13 merge (0dc0655c, cb988656: @ultimate only, Claude Code
+  hour-long caches, a `keep-warm.renew` task and a `keep-warm.ping` Activity event). The fork kept its own
+  extension and added the same `PingEvent` to `refs.ts`, emitted after each ping, so upstream's Activity rows work
 - Follow-up: keep `extensions/keep-warm/` identical to the PR branch `give-back/cache-warming`: a fix goes into the
   PR branch first, then here. If upstream merges #410, the divergence ends. If upstream changes keep-warm
   meanwhile, resolve towards #410 and update the PR. Its screenshots live on the fork's `pr-assets/keep-warm`
@@ -288,7 +291,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Usage extension
 
-- Touches: `extensions/usage/` (`server.ts` unsubscribes its `onCommit` observer via `opened.defer`), `lib/remote.ts`
+- Touches: `extensions/usage/` (`server.ts` unsubscribes its `onCommit` observer via `opened.defer`; `busts.ts` keeps
+  the `cacheBusts` helper upstream deleted from `lib/context-usage.shared.ts` in the 2026-12-13 merge), `lib/remote.ts`
   (`reachable` and `spokesOf`: every other instance this one reaches, once per address), `test/remote-spokes.test.ts`
 - Why: Usage surface: list-price cost of this instance's model calls by day, cost type, cache rebuilds (with cause),
   role, model and branch (with cache hit rate and rebuilds), and the same for every other Ultimate it reaches (hub
@@ -427,19 +431,14 @@ so branches adding divergences in parallel do not edit the same lines.
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
   the upstream PR awaits the user's go)
 
-### Reviewer on the review family
-
-- Touches: `.ultimate/agents/reviewer.md` (drops upstream's `model: google-ai-ultra/gemini-4-neon`)
-- Why: no Google AI Ultra login on this machine; the reviewer runs on the `review` family (OpenAI) instead. Edited
-  by the user in Settings on 2026-12-12.
-- Upstream: local-only
 
 ### Hands-free extension
 
 - Touches: `extensions/hands-free/` (new: a `composer` renderer, the loop in `loop.web.ts`, the `handover` action
   on classify, its test, README). It uses dictation's `capture` and `transcribe`, and reads each answer through
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
-  makes reachable; otherwise it edits neither; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
+  makes reachable; `extensions/dictation/ui.solid.tsx`, which upstream deleted as unused in the 2026-12-13 merge,
+  stays as a short contract exporting only `capture`, `base64` and the `Recorded`, `Sink` and `Take` types; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
 - Why: v2 removed `voice-live` and side chat's voice turns, which were the user's keyboard-less loop on an iPad. Talk
   with pauses, hand over by voice ("your turn"), hear the answer, talk again. Replaces card 825's side-chat step 1
 - Upstream: candidate (a give-back PR needs the user's go)
