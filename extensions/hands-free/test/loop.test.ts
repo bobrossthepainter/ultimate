@@ -42,7 +42,10 @@ function fixture(handover: (latest: string) => boolean) {
     handover: vi.fn<(all: string, latest: string) => Promise<boolean>>(async (_all, latest) =>
       handover(latest),
     ),
-    submit: vi.fn<(text: string) => Promise<void>>(async () => {}),
+    submit: vi.fn<(text: string, mode: 'steer' | 'followUp') => Promise<void>>(async () => {}),
+    pause: vi.fn<() => boolean>(() => true),
+    resume: vi.fn<() => void>(),
+    next: vi.fn<() => void>(),
     speak: vi.fn<(answer: Answer) => Promise<void>>(async () => {}),
     stopSpeaking: vi.fn<() => void>(),
     keep: (text: string) => void kept.push(text),
@@ -76,14 +79,17 @@ it('keeps listening through pauses, sends on a spoken hand-over, reads the answe
   expect(deps.submit).not.toHaveBeenCalled()
 
   await speakThenPause('and then the docs. Your turn')
-  await until(() => loop.phase.get() === 'waiting')
+  await until(() => deps.submit.mock.calls.length === 1)
+  loop.update(true, [])
   expect(deps.submit).toHaveBeenCalledWith(
     'First I want the tests fixed and then the docs. Your turn',
+    'steer',
   )
   expect(loop.heard.get()).toBe('')
 
   const recordings = sinks.length
-  await loop.answered({ entry: 7, text: 'Done: both fixed.' })
+  loop.update(false, [{ entry: 7, text: 'Done: both fixed.' }])
+  await until(() => loop.phase.get() === 'listening')
   expect(deps.speak).toHaveBeenCalledWith({ entry: 7, text: 'Done: both fixed.' })
   expect(loop.phase.get()).toBe('listening')
   expect(sinks.length).toBe(recordings + 1)
@@ -94,8 +100,9 @@ it('a tap sends what was heard without asking for a hand-over', async () => {
   loop.start()
   await speakThenPause('Look at the failing build')
   loop.send()
-  await until(() => loop.phase.get() === 'waiting')
-  expect(deps.submit).toHaveBeenCalledWith('Look at the failing build')
+  await until(() => deps.submit.mock.calls.length === 1)
+  loop.update(true, [])
+  expect(deps.submit).toHaveBeenCalledWith('Look at the failing build', 'steer')
 })
 
 it('a failed hand-over check keeps the words and keeps listening', async () => {
@@ -146,4 +153,72 @@ it('a microphone that ends on its own still transcribes the take and keeps every
   expect(loop.error.get()).toBe(
     'The microphone stopped: start hands-free again; what it heard is kept in the box',
   )
+})
+
+it('takes a steer and a queued follow-up while working, and reads both answers in order', async () => {
+  const { loop, deps, speakThenPause } = fixture((latest) => latest.endsWith('your turn'))
+  const first = Promise.withResolvers<void>()
+  deps.speak.mockReturnValueOnce(first.promise)
+  loop.start()
+  loop.update(true, [])
+  await speakThenPause('Use pnpm, your turn')
+  await speakThenPause('Then check the docs')
+  await speakThenPause('Queue it.')
+  expect(deps.submit.mock.calls).toEqual([
+    ['Use pnpm, your turn', 'steer'],
+    ['Then check the docs', 'followUp'],
+  ])
+  expect(loop.phase.get()).toBe('waiting')
+  loop.update(true, [{ entry: 1, text: 'Tests pass.' }])
+  loop.update(false, [{ entry: 2, text: 'Docs are fine.' }])
+  expect(deps.speak).toHaveBeenCalledTimes(1)
+  first.resolve()
+  await until(() => loop.phase.get() === 'listening')
+  expect(deps.speak.mock.calls.map(([answer]) => answer.entry)).toEqual([1, 2])
+})
+
+it('pauses only with headphones, resumes after a thought, and keeps short playback commands out of the draft', async () => {
+  const { loop, deps, advance, said, speakThenPause } = fixture(() => false)
+  const reading = Promise.withResolvers<void>()
+  deps.speak.mockReturnValueOnce(reading.promise)
+  deps.stopSpeaking.mockImplementation(() => reading.resolve())
+  loop.start()
+  loop.update(false, [{ entry: 1, text: 'First.\n\nSecond.' }])
+  advance(500, true)
+  expect(deps.pause).not.toHaveBeenCalled()
+  loop.setHeadphones(true)
+  advance(300, true)
+  expect(deps.pause).toHaveBeenCalledOnce()
+  await speakThenPause('Before I forget')
+  expect(deps.resume).toHaveBeenCalledOnce()
+  said.push('Next!')
+  advance(300, true)
+  advance(PAUSE_MS + 100, false)
+  await until(() => deps.next.mock.calls.length === 1)
+  await speakThenPause('Stop.')
+  expect(loop.phase.get()).toBe('listening')
+  expect(loop.heard.get()).toBe('Before I forget')
+  expect(deps.submit).not.toHaveBeenCalled()
+})
+
+it('waits for speech already in progress, continues after queueing, and stops reading on a steer', async () => {
+  const { loop, deps, advance, speakThenPause } = fixture(() => true)
+  const reading = Promise.withResolvers<void>()
+  deps.speak.mockReturnValueOnce(reading.promise)
+  deps.stopSpeaking.mockImplementation(() => reading.resolve())
+  loop.start()
+  loop.setHeadphones(true)
+  advance(600, true)
+  loop.update(false, [{ entry: 1, text: 'Here is my answer.' }])
+  expect(deps.speak).not.toHaveBeenCalled()
+  await speakThenPause('Check the docs. Cue it.')
+  expect(deps.submit).toHaveBeenLastCalledWith('Check the docs.', 'followUp')
+  expect(deps.speak).toHaveBeenCalledOnce()
+  await speakThenPause('Run tests after your answer.')
+  expect(deps.submit).toHaveBeenLastCalledWith('Run tests', 'followUp')
+  expect(deps.resume).toHaveBeenCalledOnce()
+  await speakThenPause('Actually, stop the tests. Your turn')
+  expect(deps.submit).toHaveBeenLastCalledWith('Actually, stop the tests. Your turn', 'steer')
+  expect(deps.stopSpeaking).toHaveBeenCalledOnce()
+  expect(loop.phase.get()).toBe('listening')
 })
