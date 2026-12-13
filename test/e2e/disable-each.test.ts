@@ -48,6 +48,8 @@ async function boot(disable: string[]) {
 /** What turning each required built-in off keeps off with it: the default-on built-ins that declare `requires`. */
 const keptOff: Record<string, string[]> = {
   system: ['ui'],
+  dictation: ['hands-free'],
+  'read-aloud': ['hands-free'],
 }
 
 it.concurrent.each(optional)('boots cleanly with %s disabled', async (name) => {
