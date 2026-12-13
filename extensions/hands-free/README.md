@@ -1,4 +1,4 @@
-Hands-free: talk to the shown conversation without touching the keyboard; pauses keep listening, a spoken hand-over ("send it", "your turn") sends, and the answer is read aloud before it listens again.
+Hands-free: talk to the shown conversation without touching the keyboard; pauses keep listening, a spoken hand-over ("send it", "your turn") sends, and you can keep talking while the agent works.
 
 A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud`, which it requires.
 
@@ -13,13 +13,20 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
 - **Listening** records with dictation's page-wide microphone (`capture` from `dictation/ui.solid.tsx`). After at
   least 0.4 s of voice and a 1.2 s pause (`PAUSE_MS` in `loop.web.ts`), the stretch is cut and transcribed with
   dictation's `transcribe` action (so `voice-chatgpt`'s ChatGPT login or `OPENAI_API_KEY`), and the next stretch
-  records at once. A pause never sends on its own.
+  records at once, even during a send or while the agent works. A pause never sends on its own. The two-minute
+  idle timeout runs only between turns. Silent takes restart after a minute without uploading the silence.
 - **Hand-over:** after each stretch, the `handover` action asks classify (Jev) whether it ends the message by handing
   the turn over: a send command ("send it", "go", "I'm done", "your turn") or a request to the agent ("what do you
   think?", "work on that"). At confidence 0.6 or more the words heard so far go to the conversation as the person's
-  input (`steer` while it runs). **send** next to the words sends them at once. Without classify or its key, every
-  stretch shows that error and only **send** sends.
-- **The answer:** once the conversation is idle again, its last assistant message since the send is read as if its
+  input. While the agent works this steers it after the current tool round. **send** sends without asking Jev.
+  End with **“queue it”** or **“after your answer”** to send a follow-up instead, without the command itself.
+  These explicit follow-ups and the button work even without classify or its key.
+- **Headphones:** turn on the headphone icon for this session to keep listening during playback. Use it **only with
+  headphones**: on speakers the mic may hear the answer and send it as your words. A short stretch of voice pauses
+  playback locally. After the pause and transcription, **“stop”** alone ends just the reading, **“next”** skips a
+  paragraph. Otherwise the interrupted sentence starts again, including after a queued follow-up. A normal send ends
+  the reading. With the agent already idle, a follow-up can start while the previous answer finishes playing.
+- **The answer:** each completed answer is read in order, waiting if you are talking, as if its
   speaker button were tapped (read-aloud's `read`): the text is highlighted as it is spoken, the button and the
   playback bar follow it, with the shared Speech setting. A final
   message with no text (a tool-only turn) plays nothing. **talk** stops it and listens again; the lock-screen or
@@ -32,8 +39,8 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
 ## Limits on phones and tablets
 
 The page needs HTTPS for the microphone, and iOS plays sound only after a tap: the tap on the pill is that tap. iOS
-suspends a hidden tab or a locked screen, which ends the loop; keep the screen on and the page in front. While the
-answer plays the microphone is released, so the device's own speaker cannot trigger a send.
+suspends a hidden tab or a locked screen, which ends the loop; keep the screen on and the page in front. By default the mic is
+released during playback. Headphones mode is manual: switch it off before disconnecting headphones.
 
 ## Contract
 

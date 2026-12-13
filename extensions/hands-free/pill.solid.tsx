@@ -1,4 +1,4 @@
-import { AudioLines, SendHorizontal, SkipForward, X } from '@lucide/solid'
+import { AudioLines, Headphones, SendHorizontal, SkipForward, X } from '@lucide/solid'
 import type { ConversationId, EntryRecord } from '@earendil-works/pi-durable'
 import { createEffect, createMemo, onSettled, Show, useContext } from 'solid-js'
 import { Button } from '@/components/ui/button.solid.tsx'
@@ -50,6 +50,7 @@ function loopFor(id: ConversationId) {
   const known = loops.get(id)
   if (known) return known
   let speaking: string | undefined
+  const ours = () => speech.state.get().key === speaking
   const loop = createLoop({
     press: (sink) => capture.press(sink),
     onLevel: capture.onLevel,
@@ -63,8 +64,8 @@ function loopFor(id: ConversationId) {
         })
       ).text,
     handover: async (said, latest) => (await api.action(HandoverAction, { said, latest })).send,
-    submit: async (text) => {
-      await writingAs('person', () => api.submit(text, 'steer', id))
+    submit: async (text, mode) => {
+      await writingAs('person', () => api.submit(text, mode, id))
     },
     speak: async ({ entry, text }) => {
       read(id, entry, text)
@@ -72,7 +73,14 @@ function loopFor(id: ConversationId) {
       await speech.idle()
     },
     stopSpeaking: () => {
-      if (speech.state.get().key === speaking) stop()
+      if (ours()) stop()
+    },
+    pause: () => ours() && speech.pause(),
+    resume: () => {
+      if (ours()) speech.resume()
+    },
+    next: () => {
+      if (ours()) speech.paragraph(1)
     },
     keep: (text) => {
       const draft = composerDraft(id).text.trimEnd()
@@ -89,6 +97,7 @@ function loopFor(id: ConversationId) {
   })
   addEventListener('pagehide', () => loop.stop())
   loop.phase.subscribe(bump)
+  loop.headphones.subscribe(bump)
   loop.heard.subscribe(bump)
   loop.error.subscribe(bump)
   loops.set(id, loop)
@@ -126,20 +135,29 @@ export function HandsFreeComposer(props: SolidComposerProps) {
   const phase = (): Phase => (version(), loop()?.phase.get() ?? 'off')
   const heard = () => (version(), loop()?.heard.get() ?? '')
   const error = () => (version(), loop()?.error.get())
+  const headphones = () => (version(), loop()?.headphones.get() ?? false)
+  const listening = () => phase() !== 'speaking' || headphones()
+  const hint = () => {
+    if (phase() === 'waiting') return 'listening · “queue it” for a follow-up'
+    if (phase() === 'speaking') return headphones() ? 'listening · “stop” or “next”' : ''
+    return 'say “send it” or “your turn”'
+  }
   createEffect(
-    () => ({ phase: phase(), entries: conversation().entries, busy: conversation().busy }),
-    ({ phase: now, entries, busy }) => {
-      const shown = id()
+    () => ({
+      shown: conversation().loading ? undefined : id(),
+      on: phase() !== 'off',
+      entries: conversation().entries,
+      busy: conversation().busy,
+    }),
+    ({ shown, on, entries, busy }) => {
       if (shown === undefined) return
-      if (now !== 'waiting') {
-        seen.set(shown, entries.at(-1)?.id ?? 0)
-        return
-      }
-      const since = seen.get(shown) ?? 0
-      const replies = entries.filter((entry) => entry.id > since && entry.kind === 'pi.assistant')
-      if (busy || !replies.length) return
-      seen.set(shown, entries.at(-1)!.id)
-      void loop()?.answered(answerOf(replies.at(-1)!))
+      const last = entries.at(-1)?.id ?? 0
+      const since = seen.get(shown) ?? last
+      seen.set(shown, last)
+      if (!on) return
+      const first = entries.findLastIndex((entry) => entry.id <= since) + 1
+      const replies = entries.slice(first).flatMap((entry) => answerOf(entry) ?? [])
+      loopFor(shown).update(busy, replies)
     },
   )
   createEffect(
@@ -169,7 +187,7 @@ export function HandsFreeComposer(props: SolidComposerProps) {
             >
               <AudioLines
                 aria-hidden="true"
-                class={cn('size-3.5', phase() === 'listening' && 'motion-safe:animate-pulse')}
+                class={cn('size-3.5', listening() && 'motion-safe:animate-pulse')}
               />
               {label[phase()]}
               <X aria-hidden="true" class="size-3" />
@@ -179,13 +197,20 @@ export function HandsFreeComposer(props: SolidComposerProps) {
               data-hands-free-heard
               title={error() ?? heard()}
             >
-              {error() ??
-                (heard() ||
-                  (phase() === 'listening'
-                    ? 'say "send it" or "your turn" when you are done'
-                    : ''))}
+              {error() ?? (heard() || hint())}
             </span>
-            <Show when={phase() === 'listening' && heard()}>
+            <Toggle
+              aria-label="Headphones: listen during playback"
+              class="h-7 shrink-0 gap-1 rounded-full px-2 font-mono text-[0.6875rem] font-normal data-pressed:bg-brand/15 data-pressed:text-brand pointer-coarse:h-9"
+              onPressedChange={(on) => loop()?.setHeadphones(on)}
+              pressed={headphones()}
+              size={null}
+              title="Listen during playback for this session. Use headphones to avoid sending the speaker’s voice."
+            >
+              <Headphones aria-hidden="true" class="size-3.5" />
+              <span class="hidden sm:inline">headphones</span>
+            </Toggle>
+            <Show when={listening() && phase() !== 'sending' && heard()}>
               <Button
                 aria-label="Send what hands-free heard"
                 class="h-7 shrink-0 gap-1 rounded-full px-2.5 font-mono text-[0.6875rem] font-normal pointer-coarse:h-9"
@@ -198,7 +223,7 @@ export function HandsFreeComposer(props: SolidComposerProps) {
                 send
               </Button>
             </Show>
-            <Show when={phase() === 'speaking'}>
+            <Show when={phase() === 'speaking' && !headphones()}>
               <Button
                 aria-label="Skip the answer and listen"
                 class="h-7 shrink-0 gap-1 rounded-full px-2.5 font-mono text-[0.6875rem] font-normal pointer-coarse:h-9"

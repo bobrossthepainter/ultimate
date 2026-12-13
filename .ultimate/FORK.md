@@ -435,7 +435,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/hands-free/` (new: a `composer` renderer for the running pill, a `Dictation` provider that
   wraps dictation's mic with the start icon beside it, the loop in `loop.web.ts`, the `handover` action on classify,
-  its test, README), and `web/src/sdk/client.ts` with its re-exports in `hooks.ts` and `solid.ts`
+  its test, README; listening while the agent works and optional headphone interruptions use the same contracts),
+  and `web/src/sdk/client.ts` with its re-exports in `hooks.ts` and `solid.ts`
   (`holdBundleSwitch`: a running loop holds the page on its web bundle, since a landing's reload ended a session
   mid-sentence; test in `test/web/client.test.ts`). It uses dictation's `capture` and `transcribe`, and reads each answer through
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
