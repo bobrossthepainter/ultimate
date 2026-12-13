@@ -431,7 +431,6 @@ so branches adding divergences in parallel do not edit the same lines.
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
   the upstream PR awaits the user's go)
 
-
 ### Hands-free extension
 
 - Touches: `extensions/hands-free/` (new: a `composer` renderer, the loop in `loop.web.ts`, the `handover` action
