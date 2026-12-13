@@ -7,8 +7,11 @@ const INTERRUPT_MS = 120
 const MAX_TAKE_MS = 20_000
 const QUEUE = /(?:^|[,\s]+)(?:(?:queue|cue) it|after your answer)[.!?…]*$/i
 const VOICED_MS = 400
-const MIN_VOICE_LEVEL = 0.12
+const MIC_HISS_LEVEL = 0.01
 const VOICE_OVER_FLOOR = 1.25
+const SPEECH_PEAK_DECAY_MS = 2000
+const SPEECH_PEAK_FRACTION = 0.2
+const NOISY_ROOM_LEVEL = 0.2
 const FLOOR_RISE_MS = 1000
 const FLOOR_FALL_MS = 100
 const NOISY_HINT_MS = 3000
@@ -18,7 +21,7 @@ export type Phase = 'off' | 'listening' | 'sending' | 'waiting' | 'speaking'
 
 export type Answer = { entry: number; text: string }
 
-type Ending = { ours: boolean; force: boolean; reading?: Answer }
+type Ending = { ours: boolean; force: boolean; voiced: boolean; reading?: Answer }
 
 export type LoopDeps = {
   press(sink: Sink): Take | undefined
@@ -49,7 +52,8 @@ export function createLoop(deps: LoopDeps) {
   let chunks = Promise.resolve()
   let stopLevel: (() => void) | undefined
   let takeStart = 0
-  let floor = 0
+  let floor = MIC_HISS_LEVEL
+  let speechPeak = 0
   let peak = 0
   let noisySince = 0
   let voicedMs = 0
@@ -70,7 +74,7 @@ export function createLoop(deps: LoopDeps) {
 
   function arm() {
     const gen = generation
-    const ending: Ending = { force: false, ours: false }
+    const ending: Ending = { force: false, ours: false, voiced: false }
     const sink: Sink = {
       recording: () => {
         quietSince = takeStart = deps.now()
@@ -115,7 +119,8 @@ export function createLoop(deps: LoopDeps) {
 
   async function chunk(gen: number, recorded: Recorded, ending: Ending) {
     try {
-      const transcript = recorded.spoke ? (await deps.transcribe(recorded)).trim() : ''
+      const transcript =
+        recorded.spoke || ending.voiced ? (await deps.transcribe(recorded)).trim() : ''
       const quit = QUIT_LISTENING.exec(transcript)
       const latest = quit ? transcript.slice(0, quit.index).trimEnd() : transcript
       if (!turn(gen)) {
@@ -170,21 +175,28 @@ export function createLoop(deps: LoopDeps) {
     const level = deps.level()
     const smoothing = level > floor ? FLOOR_RISE_MS : FLOOR_FALL_MS
     floor += (level - floor) * Math.min(1, elapsed / smoothing)
-    const gate = reading ? MIN_VOICE_LEVEL : Math.max(MIN_VOICE_LEVEL, floor * VOICE_OVER_FLOOR)
+    speechPeak *= Math.exp(-elapsed / SPEECH_PEAK_DECAY_MS)
+    const gate = Math.max(
+      MIC_HISS_LEVEL,
+      floor * VOICE_OVER_FLOOR,
+      floor + (speechPeak - floor) * SPEECH_PEAK_FRACTION,
+    )
     if (level > gate) {
       peak = Math.max(peak, level)
       voicedMs += elapsed
+      if (voicedMs >= INTERRUPT_MS) speechPeak = Math.max(speechPeak, level)
       quietSince = lastVoice = now
     } else if (phase.get() === 'listening' && now - lastVoice >= QUIET_END_MS) return stop()
-    if (!noisySince && floor > MIN_VOICE_LEVEL && now - quietSince >= PAUSE_MS) noisySince = now
-    noisy.set(noisySince > 0 && now - noisySince < NOISY_HINT_MS && floor > MIN_VOICE_LEVEL)
+    current.ending.voiced = peak > gate && voicedMs >= (reading ? INTERRUPT_MS : VOICED_MS)
+    if (!noisySince && floor > NOISY_ROOM_LEVEL && now - quietSince >= PAUSE_MS) noisySince = now
+    noisy.set(noisySince > 0 && now - noisySince < NOISY_HINT_MS && floor > NOISY_ROOM_LEVEL)
     if (now - takeStart >= MAX_TAKE_MS) {
       if (reading && !voicedMs) {
         void current.cancel()
         arm()
       } else cut(false)
     } else if (now - quietSince >= PAUSE_MS && voicedMs) {
-      if (peak > gate && voicedMs >= (reading ? INTERRUPT_MS : VOICED_MS)) cut(false)
+      if (current.ending.voiced) cut(false)
       else {
         peak = voicedMs = 0
         sync()
@@ -240,7 +252,8 @@ export function createLoop(deps: LoopDeps) {
     paused = busy = false
     headphones.set(false)
     noisy.set(false)
-    noisySince = floor = 0
+    noisySince = speechPeak = 0
+    floor = MIC_HISS_LEVEL
     const said = submitting ? '' : heard.get()
     phase.set('off')
     heard.set('')

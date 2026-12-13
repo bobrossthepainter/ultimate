@@ -6,7 +6,7 @@ import type { Answer } from '../loop.web.ts'
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-function fixture(handover: (latest: string) => boolean) {
+function fixture(handover: (latest: string) => boolean, dictationHeardVoice = true) {
   let clock = 0
   let level = 0
   let frame: (() => void) | undefined
@@ -18,7 +18,12 @@ function fixture(handover: (latest: string) => boolean) {
     press: (sink: Sink): Take => {
       sinks.push(sink)
       sink.recording?.()
-      const recorded: Recorded = { blob: new Blob(), seconds: 2, spoke: true, envelope: [] }
+      const recorded: Recorded = {
+        blob: new Blob(),
+        seconds: 2,
+        spoke: dictationHeardVoice,
+        envelope: [],
+      }
       let done = false
       const end = () => {
         if (done) return Promise.resolve()
@@ -96,10 +101,39 @@ it('keeps listening through pauses, sends on a spoken hand-over, reads the answe
   expect(sinks.length).toBe(recordings + 1)
 })
 
-it('finds a pause back at the room level even when the room is louder than the quiet gate', async () => {
+it('cuts quiet speech at the pause even when dictation marked the take silent', async () => {
+  const { loop, deps, advance, said, sinks } = fixture(() => false, false)
+  loop.start()
+  advance(4000, 0.01)
+  expect(loop.noisy.get()).toBe(false)
+  said.push('A quiet thought')
+  advance(700, 0.06)
+  advance(300, 0.01)
+  advance(100, 0.015)
+  advance(PAUSE_MS - 400, 0.01)
+  await loop.settled()
+  expect(sinks).toHaveLength(2)
+  expect(loop.heard.get()).toBe('A quiet thought')
+  expect(deps.handover).toHaveBeenCalledOnce()
+})
+
+it('does not cut or send for a short click in a quiet room', async () => {
+  const { loop, deps, advance, sinks, said } = fixture(() => true)
+  loop.start()
+  advance(1000, 0.01)
+  said.push('Send it')
+  advance(100, 0.9)
+  advance(PAUSE_MS + 100, 0.01)
+  await loop.settled()
+  expect(sinks).toHaveLength(1)
+  expect(deps.submit).not.toHaveBeenCalled()
+})
+
+it('finds a pause back at the room level after loud speech over a loud fan', async () => {
   const { loop, deps, advance, said, sinks } = fixture(() => false)
   loop.start()
   advance(4000, 0.25)
+  expect(loop.noisy.get()).toBe(true)
   expect(sinks).toHaveLength(1)
   said.push('I can talk over this fan')
   advance(700, 0.65)

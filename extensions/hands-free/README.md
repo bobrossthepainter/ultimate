@@ -11,9 +11,12 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
   again when the tab is shown), and the page stays on its web bundle until the loop ends, so a landing elsewhere does
   not reload it mid-sentence.
 - **Listening** records with dictation's page-wide microphone (`capture` from `dictation/ui.solid.tsx`). The room
-  level follows dips quickly (100 ms) and rises slowly (1 s), so speech peaks stand out. Voice must clear both
-  dictation's 0.12 minimum and the room level by 25%. The pill briefly says `noisy room` if the background alone
-  exceeds that minimum. This measures loudness, not who is talking.
+  level follows dips quickly (100 ms) and rises slowly (1 s). Voice must be 25% above the room and clear a tiny
+  guard against silence and mic hiss (0.01 on the meter, also the initial room estimate). After 120 ms of voice
+  the gate also rises a fifth of the way from the room to recent speech peaks. Those peaks fade over a couple of
+  seconds so a loud word doesn't mask a softer voice for long. The same gate works with headphones and can qualify
+  quiet takes that dictation alone would discard. A steady room level above 0.2 briefly shows `noisy room`; this
+  warning never sets the gate. This measures loudness, not who is talking.
 - After at least 0.4 s of voice and a 1.2 s pause, or after 20 s even without a pause, the next take starts at
   once. Dictation's `transcribe` action (using `voice-chatgpt`'s ChatGPT login or `OPENAI_API_KEY`) processes the
   takes in order, even during a send or while the agent works. Silence isn't uploaded. A cut never sends on its
