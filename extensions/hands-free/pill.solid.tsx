@@ -98,6 +98,7 @@ function loopFor(id: ConversationId) {
   addEventListener('pagehide', () => loop.stop())
   loop.phase.subscribe(bump)
   loop.headphones.subscribe(bump)
+  loop.noisy.subscribe(bump)
   loop.heard.subscribe(bump)
   loop.error.subscribe(bump)
   loops.set(id, loop)
@@ -137,6 +138,7 @@ export function HandsFreeComposer(props: SolidComposerProps) {
   const error = () => (version(), loop()?.error.get())
   const headphones = () => (version(), loop()?.headphones.get() ?? false)
   const listening = () => phase() !== 'speaking' || headphones()
+  const noisy = () => listening() && loop()?.noisy.get()
   const hint = () => {
     if (phase() === 'waiting') return 'listening · “queue it” for a follow-up'
     if (phase() === 'speaking') return headphones() ? 'listening · “stop” or “next”' : ''
@@ -197,7 +199,7 @@ export function HandsFreeComposer(props: SolidComposerProps) {
               data-hands-free-heard
               title={error() ?? heard()}
             >
-              {error() ?? (heard() || hint())}
+              {error() ?? `${noisy() ? 'noisy room · ' : ''}${heard() || hint()}`}
             </span>
             <Toggle
               aria-label="Headphones: listen during playback"

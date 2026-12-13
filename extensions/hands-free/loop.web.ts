@@ -4,10 +4,14 @@ import type { Recorded, Sink, Take } from '../dictation/ui.solid.tsx'
 export const PAUSE_MS = 1200
 export const QUIET_END_MS = 120_000
 const INTERRUPT_MS = 120
-const SILENT_TAKE_MS = 60_000
+const MAX_TAKE_MS = 20_000
 const QUEUE = /(?:^|[,\s]+)(?:(?:queue|cue) it|after your answer)[.!?…]*$/i
 const VOICED_MS = 400
-const VOICED_LEVEL = 0.12
+const MIN_VOICE_LEVEL = 0.12
+const VOICE_OVER_FLOOR = 1.25
+const FLOOR_RISE_MS = 1000
+const FLOOR_FALL_MS = 100
+const NOISY_HINT_MS = 3000
 const QUIT_LISTENING = /(?:^|,\s*|\s)(?:(?:quit|stop)\s+listening|hör\s+auf,?\s+zuzuhören)[.!?…]*$/i
 
 export type Phase = 'off' | 'listening' | 'sending' | 'waiting' | 'speaking'
@@ -37,12 +41,17 @@ export const KEPT = 'what it heard is kept in the box'
 export function createLoop(deps: LoopDeps) {
   const phase = cell<Phase>('off')
   const headphones = cell(false)
+  const noisy = cell(false)
   const heard = cell('')
   const error = cell<string | undefined>(undefined)
   let generation = 0
   let current: (Take & { ending: Ending }) | undefined
   let chunks = Promise.resolve()
   let stopLevel: (() => void) | undefined
+  let takeStart = 0
+  let floor = 0
+  let peak = 0
+  let noisySince = 0
   let voicedMs = 0
   let lastFrame = 0
   let quietSince = 0
@@ -63,6 +72,9 @@ export function createLoop(deps: LoopDeps) {
     const gen = generation
     const ending: Ending = { force: false, ours: false }
     const sink: Sink = {
+      recording: () => {
+        quietSince = takeStart = deps.now()
+      },
       finish: (recorded) => {
         if (!ending.ours && gen === generation)
           stop('The microphone stopped: start hands-free again')
@@ -76,8 +88,7 @@ export function createLoop(deps: LoopDeps) {
     const take = deps.press(sink)
     if (!take) return stop('The microphone is busy: finish the other recording first')
     current = Object.assign(take, { ending })
-    voicedMs = lastFrame = 0
-    quietSince = deps.now()
+    peak = voicedMs = lastFrame = 0
   }
 
   function cut(force: boolean) {
@@ -156,18 +167,27 @@ export function createLoop(deps: LoopDeps) {
     const now = deps.now()
     const elapsed = lastFrame ? now - lastFrame : 0
     lastFrame = now
-    if (deps.level() > VOICED_LEVEL) {
+    const level = deps.level()
+    const smoothing = level > floor ? FLOOR_RISE_MS : FLOOR_FALL_MS
+    floor += (level - floor) * Math.min(1, elapsed / smoothing)
+    const gate = reading ? MIN_VOICE_LEVEL : Math.max(MIN_VOICE_LEVEL, floor * VOICE_OVER_FLOOR)
+    if (level > gate) {
+      peak = Math.max(peak, level)
       voicedMs += elapsed
       quietSince = lastVoice = now
-    } else if (phase.get() === 'listening' && now - lastVoice >= QUIET_END_MS) stop()
-    else if (now - quietSince >= PAUSE_MS) {
-      if (voicedMs >= (reading ? INTERRUPT_MS : VOICED_MS)) cut(false)
-      else if (voicedMs) {
-        voicedMs = 0
-        sync()
-      } else if (now - quietSince >= SILENT_TAKE_MS) {
+    } else if (phase.get() === 'listening' && now - lastVoice >= QUIET_END_MS) return stop()
+    if (!noisySince && floor > MIN_VOICE_LEVEL && now - quietSince >= PAUSE_MS) noisySince = now
+    noisy.set(noisySince > 0 && now - noisySince < NOISY_HINT_MS && floor > MIN_VOICE_LEVEL)
+    if (now - takeStart >= MAX_TAKE_MS) {
+      if (reading && !voicedMs) {
         void current.cancel()
         arm()
+      } else cut(false)
+    } else if (now - quietSince >= PAUSE_MS && voicedMs) {
+      if (peak > gate && voicedMs >= (reading ? INTERRUPT_MS : VOICED_MS)) cut(false)
+      else {
+        peak = voicedMs = 0
+        sync()
       }
     }
     if (reading && !paused && (processing || voicedMs >= INTERRUPT_MS)) paused = deps.pause()
@@ -219,6 +239,8 @@ export function createLoop(deps: LoopDeps) {
     answers.length = 0
     paused = busy = false
     headphones.set(false)
+    noisy.set(false)
+    noisySince = floor = 0
     const said = submitting ? '' : heard.get()
     phase.set('off')
     heard.set('')
@@ -229,6 +251,7 @@ export function createLoop(deps: LoopDeps) {
   return {
     phase,
     headphones,
+    noisy,
     heard,
     error,
     start() {

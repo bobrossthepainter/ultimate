@@ -10,11 +10,14 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
   words heard so far or the last error, **send**, **talk** and stop; the screen is kept awake (Screen Wake Lock, taken
   again when the tab is shown), and the page stays on its web bundle until the loop ends, so a landing elsewhere does
   not reload it mid-sentence.
-- **Listening** records with dictation's page-wide microphone (`capture` from `dictation/ui.solid.tsx`). After at
-  least 0.4 s of voice and a 1.2 s pause (`PAUSE_MS` in `loop.web.ts`), the stretch is cut and transcribed with
-  dictation's `transcribe` action (so `voice-chatgpt`'s ChatGPT login or `OPENAI_API_KEY`), and the next stretch
-  records at once, even during a send or while the agent works. A pause never sends on its own. The two-minute
-  idle timeout runs only between turns. Silent takes restart after a minute without uploading the silence.
+- **Listening** records with dictation's page-wide microphone (`capture` from `dictation/ui.solid.tsx`). The room
+  level follows dips quickly (100 ms) and rises slowly (1 s), so speech peaks stand out. Voice must clear both
+  dictation's 0.12 minimum and the room level by 25%. The pill briefly says `noisy room` if the background alone
+  exceeds that minimum. This measures loudness, not who is talking.
+- After at least 0.4 s of voice and a 1.2 s pause, or after 20 s even without a pause, the next take starts at
+  once. Dictation's `transcribe` action (using `voice-chatgpt`'s ChatGPT login or `OPENAI_API_KEY`) processes the
+  takes in order, even during a send or while the agent works. Silence isn't uploaded. A cut never sends on its
+  own. The two-minute idle timeout runs only between turns.
 - **Hand-over:** after each stretch, the `handover` action asks classify (Jev) whether it ends the message by handing
   the turn over: a send command ("send it", "go", "I'm done", "your turn") or a request to the agent ("what do you
   think?", "work on that"). At confidence 0.6 or more the words heard so far go to the conversation as the person's

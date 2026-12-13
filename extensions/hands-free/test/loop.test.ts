@@ -17,6 +17,7 @@ function fixture(handover: (latest: string) => boolean) {
   const deps = {
     press: (sink: Sink): Take => {
       sinks.push(sink)
+      sink.recording?.()
       const recorded: Recorded = { blob: new Blob(), seconds: 2, spoke: true, envelope: [] }
       let done = false
       const end = () => {
@@ -51,8 +52,8 @@ function fixture(handover: (latest: string) => boolean) {
     keep: (text: string) => void kept.push(text),
   }
   const loop = createLoop(deps)
-  const advance = (ms: number, loud: boolean) => {
-    level = loud ? 0.5 : 0
+  const advance = (ms: number, loud: boolean | number) => {
+    level = typeof loud === 'number' ? loud : loud ? 0.5 : 0
     for (let at = 0; at < ms; at += 100) {
       clock += 100
       frame?.()
@@ -93,6 +94,39 @@ it('keeps listening through pauses, sends on a spoken hand-over, reads the answe
   expect(deps.speak).toHaveBeenCalledWith({ entry: 7, text: 'Done: both fixed.' })
   expect(loop.phase.get()).toBe('listening')
   expect(sinks.length).toBe(recordings + 1)
+})
+
+it('finds a pause back at the room level even when the room is louder than the quiet gate', async () => {
+  const { loop, deps, advance, said, sinks } = fixture(() => false)
+  loop.start()
+  advance(4000, 0.25)
+  expect(sinks).toHaveLength(1)
+  said.push('I can talk over this fan')
+  advance(700, 0.65)
+  advance(PAUSE_MS + 100, 0.25)
+  await loop.settled()
+  expect(loop.heard.get()).toBe('I can talk over this fan')
+  expect(deps.handover).toHaveBeenCalledOnce()
+  expect(sinks).toHaveLength(2)
+})
+
+it('cuts continuous loud audio every 20 seconds and checks the words in order without waiting to record', async () => {
+  const { loop, deps, advance, said, sinks } = fixture(() => false)
+  loop.start()
+  said.push('Part one', 'and part two')
+  advance(19_900, 0.5)
+  expect(sinks).toHaveLength(1)
+  advance(100, 0.5)
+  expect(sinks).toHaveLength(2)
+  advance(20_000, 0.5)
+  expect(sinks).toHaveLength(3)
+  await loop.settled()
+  expect(deps.handover.mock.calls).toEqual([
+    ['Part one', 'Part one'],
+    ['Part one and part two', 'and part two'],
+  ])
+  expect(loop.heard.get()).toBe('Part one and part two')
+  expect(deps.submit).not.toHaveBeenCalled()
 })
 
 it('a tap sends what was heard without asking for a hand-over', async () => {
