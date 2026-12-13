@@ -5,6 +5,7 @@ export const PAUSE_MS = 1200
 export const QUIET_END_MS = 120_000
 const VOICED_MS = 400
 const VOICED_LEVEL = 0.12
+const QUIT_LISTENING = /(?:^|,\s*|\s)(?:(?:quit|stop)\s+listening|hör\s+auf,?\s+zuzuhören)[.!?…]*$/i
 
 export type Phase = 'off' | 'listening' | 'sending' | 'waiting' | 'speaking'
 
@@ -87,12 +88,15 @@ export function createLoop(deps: LoopDeps) {
 
   async function chunk(gen: number, recorded: Recorded, force: boolean) {
     try {
-      const latest = recorded.spoke ? (await deps.transcribe(recorded)).trim() : ''
+      const transcript = recorded.spoke ? (await deps.transcribe(recorded)).trim() : ''
+      const quit = QUIT_LISTENING.exec(transcript)
+      const latest = quit ? transcript.slice(0, quit.index).trimEnd() : transcript
       if (!turn(gen)) {
         if (latest) keep(latest)
         return
       }
       if (latest) heard.set(heard.get() ? `${heard.get()} ${latest}` : latest)
+      if (quit) return stop()
       const said = heard.get()
       const send = !!said && (force || (!!latest && (await deps.handover(said, latest))))
       if (!turn(gen)) return

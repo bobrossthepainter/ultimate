@@ -121,6 +121,18 @@ it('a failed send keeps the words and listens again', async () => {
   expect(loop.error.get()).toBe('Conversation #7 is concluded')
 })
 
+it('quit listening stops before hand-over and keeps only the preceding words, unsent', async () => {
+  const { loop, deps, kept, speakThenPause } = fixture(() => true)
+  loop.start()
+  await speakThenPause('Keep this draft. Quit listening!')
+  await loop.settled()
+  expect(loop.phase.get()).toBe('off')
+  expect(deps.handover).not.toHaveBeenCalled()
+  expect(deps.submit).not.toHaveBeenCalled()
+  expect(kept).toEqual(['Keep this draft.'])
+  expect(loop.error.get()).toBe('Hands-free stopped: what it heard is kept in the box')
+})
+
 it('a stop keeps what was heard and the cut recording in the box, unsent', async () => {
   const { loop, deps, said, kept, advance, speakThenPause } = fixture(() => false)
   loop.start()

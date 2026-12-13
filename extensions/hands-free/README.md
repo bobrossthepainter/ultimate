@@ -24,9 +24,10 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
   playback bar follow it, with the shared Speech setting. A final
   message with no text (a tool-only turn) plays nothing. **talk** stops it and listens again; the lock-screen or
   AirPods pause pauses it as for any read-aloud.
-- **Ending:** the pill, the icon, two minutes without voice, or a microphone that stops on its own (another app took
-  it, the tab was hidden) ends the loop and says why. Words heard and not yet sent, the cut recording included once
-  transcribed, are appended to that conversation's composer draft, unsent, and the stop says "kept in the box".
+- **Ending:** tap the pill or the icon, or say "quit listening", "stop listening" or "hör auf zuzuhören" at the
+  end of a stretch. The browser removes the command and stops before checking for a hand-over. Two minutes without
+  voice or a microphone that stops on its own also ends the loop. Unsent words (including the last recording once
+  transcribed) are appended to that conversation's draft and the stop says "kept in the box". Tap the icon to start again.
 
 ## Limits on phones and tablets
 
