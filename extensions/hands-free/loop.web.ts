@@ -20,7 +20,10 @@ export type LoopDeps = {
   submit(text: string): Promise<void>
   speak(answer: Answer): Promise<void>
   stopSpeaking(): void
+  keep(text: string): void
 }
+
+export const KEPT = 'what it heard is kept in the box'
 
 export function createLoop(deps: LoopDeps) {
   const phase = cell<Phase>('off')
@@ -34,6 +37,8 @@ export function createLoop(deps: LoopDeps) {
   let lastFrame = 0
   let quietSince = 0
   let lastVoice = 0
+  let submitting = false
+  let released: Promise<void> = Promise.resolve()
 
   const live = (gen: number) => gen === generation && phase.get() !== 'off'
   const turn = (gen: number) =>
@@ -46,10 +51,8 @@ export function createLoop(deps: LoopDeps) {
     const ending = { force: false, ours: false }
     const sink: Sink = {
       finish: (recorded) => {
-        if (!ending.ours) {
-          if (gen === generation) stop('The microphone stopped: start hands-free again')
-          return Promise.resolve()
-        }
+        if (!ending.ours && gen === generation)
+          stop('The microphone stopped: start hands-free again')
         chunks = chunks.then(() => chunk(gen, recorded, ending.force))
         return chunks
       },
@@ -75,11 +78,20 @@ export function createLoop(deps: LoopDeps) {
     else arm()
   }
 
+  function keep(text: string) {
+    deps.keep(text)
+    const reason = error.get()
+    if (phase.get() === 'off' && !reason?.includes(KEPT))
+      error.set(reason ? `${reason}; ${KEPT}` : `Hands-free stopped: ${KEPT}`)
+  }
+
   async function chunk(gen: number, recorded: Recorded, force: boolean) {
-    if (!turn(gen)) return
     try {
       const latest = recorded.spoke ? (await deps.transcribe(recorded)).trim() : ''
-      if (!turn(gen)) return
+      if (!turn(gen)) {
+        if (latest) keep(latest)
+        return
+      }
       if (latest) heard.set(heard.get() ? `${heard.get()} ${latest}` : latest)
       const said = heard.get()
       const send = !!said && (force || (!!latest && (await deps.handover(said, latest))))
@@ -87,6 +99,10 @@ export function createLoop(deps: LoopDeps) {
       if (send) await submit(gen, said)
     } catch (failure) {
       if (turn(gen)) failed(failure)
+      else if (phase.get() === 'off')
+        error.set(
+          `The last words were not transcribed: ${failure instanceof Error ? failure.message : String(failure)}`,
+        )
     }
     if (turn(gen) && phase.get() === 'sending') listen()
   }
@@ -95,7 +111,16 @@ export function createLoop(deps: LoopDeps) {
     void current?.cancel()
     current = undefined
     phase.set('sending')
-    await deps.submit(said)
+    submitting = true
+    try {
+      await deps.submit(said)
+    } catch (failure) {
+      if (live(gen)) throw failure
+      keep(said)
+      return
+    } finally {
+      submitting = false
+    }
     if (!live(gen)) return
     heard.set('')
     error.set(undefined)
@@ -122,14 +147,20 @@ export function createLoop(deps: LoopDeps) {
 
   function stop(reason?: string) {
     generation++
-    void current?.cancel()
+    const take = current as (Take & { ending: { force: boolean; ours: boolean } }) | undefined
     current = undefined
+    if (take) {
+      take.ending.ours = true
+      released = take.release()
+    }
     stopLevel?.()
     stopLevel = undefined
     if (phase.get() === 'speaking') deps.stopSpeaking()
+    const said = submitting ? '' : heard.get()
     phase.set('off')
     heard.set('')
     error.set(reason)
+    if (said) keep(said)
   }
 
   return {
@@ -145,6 +176,7 @@ export function createLoop(deps: LoopDeps) {
       listen()
     },
     stop,
+    settled: () => Promise.all([released, chunks]).then(() => undefined),
     send() {
       if (phase.get() === 'listening') cut(true)
     },

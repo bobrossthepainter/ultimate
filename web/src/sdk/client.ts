@@ -103,18 +103,32 @@ function resetRevisionsBeforeUiSnapshot(process: string | undefined, shared: unk
 
 let appliedTheme: string | undefined
 
+let switchHolds = 0
+
+function switchBundle() {
+  const { system } = store.getState()
+  if (switching || switchHolds || !system?.web.id || !bundle || system.web.id === bundle) return
+  switching = true
+  sessionStorage.setItem(switchKey, JSON.stringify({ at: Date.now(), changed: system.web.changed }))
+  deadline(reloadNoticeMs, () => location.reload())
+}
+
+export function holdBundleSwitch() {
+  switchHolds++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    switchHolds--
+    switchBundle()
+  }
+}
+
 store.subscribe(() => {
   const { shared, ui, system } = store.getState()
   if (system && !registry.getReady().ready) registry.receiveSystem()
 
-  if (!switching && system?.web.id && bundle && system.web.id !== bundle) {
-    switching = true
-    sessionStorage.setItem(
-      switchKey,
-      JSON.stringify({ at: Date.now(), changed: system.web.changed }),
-    )
-    deadline(reloadNoticeMs, () => location.reload())
-  }
+  switchBundle()
 
   const process = system && `${system.process.pid}:${system.process.generation}`
   resetRevisionsBeforeUiSnapshot(process, shared)

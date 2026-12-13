@@ -4,10 +4,12 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
 
 ## How it works
 
-- **The pill** above the composer of @ultimate, a branch or an open thread (a `composer` renderer; a redirected
-  draft composer gets none) starts and stops the loop. Only one conversation runs it at a time. While it runs, the
-  pill says `listening`, `sending`, `thinking` or `speaking`, the line beside it shows the words heard so far or the
-  last error, and the screen is kept awake (Screen Wake Lock, taken again when the tab is shown).
+- **Start:** a small icon beside dictation's mic in the prompt box of @ultimate, a branch or an open thread (it wraps
+  dictation's `Dictation` control; a redirected draft composer gets none). Only one conversation runs it at a time.
+  While it runs, a one-line pill above the composer says `listening`, `sending`, `thinking` or `speaking` with the
+  words heard so far or the last error, **send**, **talk** and stop; the screen is kept awake (Screen Wake Lock, taken
+  again when the tab is shown), and the page stays on its web bundle until the loop ends, so a landing elsewhere does
+  not reload it mid-sentence.
 - **Listening** records with dictation's page-wide microphone (`capture` from `dictation/ui.solid.tsx`). After at
   least 0.4 s of voice and a 1.2 s pause (`PAUSE_MS` in `loop.web.ts`), the stretch is cut and transcribed with
   dictation's `transcribe` action (so `voice-chatgpt`'s ChatGPT login or `OPENAI_API_KEY`), and the next stretch
@@ -22,8 +24,9 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
   playback bar follow it, with the shared Speech setting. A final
   message with no text (a tool-only turn) plays nothing. **talk** stops it and listens again; the lock-screen or
   AirPods pause pauses it as for any read-aloud.
-- **Ending:** the pill, two minutes without voice, or a microphone that stops on its own (another app took it, the
-  tab was hidden) ends the loop and says why.
+- **Ending:** the pill, the icon, two minutes without voice, or a microphone that stops on its own (another app took
+  it, the tab was hidden) ends the loop and says why. Words heard and not yet sent, the cut recording included once
+  transcribed, are appended to that conversation's composer draft, unsent, and the stop says "kept in the box".
 
 ## Limits on phones and tablets
 

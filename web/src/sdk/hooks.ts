@@ -74,6 +74,11 @@ import type { Viewport } from './viewport.ts'
 
 export { api, bundle, switched } from './client.ts'
 /**
+ * Holds this page on its web bundle while something lives only in it (a running voice loop): a new bundle switches the
+ * page (a reload) only once every hold is released. Returns the release; calling it again does nothing.
+ */
+export { holdBundleSwitch } from './client.ts'
+/**
  * This page's ui-sdk agent bridge (`snapshot`, `query`, `act`) for running an agent's UI steps on the user's own page.
  * `until` waits for the mounted surface and its reads, then for a check to return a value as controls change.
  */

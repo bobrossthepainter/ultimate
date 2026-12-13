@@ -1,4 +1,7 @@
-import { defineWebExtension } from '@/sdk/solid'
-import { HandsFreeComposer } from './pill.solid.tsx'
+import { defineWebExtension, Dictation, provide } from '@/sdk/solid'
+import { HandsFreeComposer, HandsFreeMic } from './pill.solid.tsx'
 
-export default defineWebExtension({ composer: HandsFreeComposer })
+export default defineWebExtension({
+  composer: HandsFreeComposer,
+  provides: [provide(Dictation, HandsFreeMic)],
+})

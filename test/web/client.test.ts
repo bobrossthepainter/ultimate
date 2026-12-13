@@ -47,7 +47,7 @@ it('keeps syncing UI state, selection and theme, writing the theme only when it 
     async (path: string, init?: RequestInit) =>
       server.handle(path, init) ?? Response.json({ providers: [], models: [] }),
   )
-  const { store, uiState } = await import('../../web/src/sdk/client.ts')
+  const { holdBundleSwitch, store, uiState } = await import('../../web/src/sdk/client.ts')
   try {
     store.start()
     source.open()
@@ -78,10 +78,15 @@ it('keeps syncing UI state, selection and theme, writing the theme only when it 
     expect(toggle).toHaveBeenLastCalledWith('dark', true)
     expect(setAttribute).toHaveBeenLastCalledWith('content', '#0e0e10')
 
+    // Another branch's landing switched the page while hands-free was recording, and the words were lost.
+    const release = holdBundleSwitch()
     source.send('system', {
       web: { id: 'new', changed: ['web/src/sdk/client.ts'] },
       process: { pid: 1, generation: 1 },
     } as SystemInfo)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(location.reload).not.toHaveBeenCalled()
+    release()
     await vi.advanceTimersByTimeAsync(1000)
     expect(
       session.setItem.mock.calls.filter(([key]) => key === 'ultimate.web-switch'),

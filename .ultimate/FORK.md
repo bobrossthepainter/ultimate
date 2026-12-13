@@ -433,8 +433,11 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Hands-free extension
 
-- Touches: `extensions/hands-free/` (new: a `composer` renderer, the loop in `loop.web.ts`, the `handover` action
-  on classify, its test, README). It uses dictation's `capture` and `transcribe`, and reads each answer through
+- Touches: `extensions/hands-free/` (new: a `composer` renderer for the running pill, a `Dictation` provider that
+  wraps dictation's mic with the start icon beside it, the loop in `loop.web.ts`, the `handover` action on classify,
+  its test, README), and `web/src/sdk/client.ts` with its re-exports in `hooks.ts` and `solid.ts`
+  (`holdBundleSwitch`: a running loop holds the page on its web bundle, since a landing's reload ended a session
+  mid-sentence; test in `test/web/client.test.ts`). It uses dictation's `capture` and `transcribe`, and reads each answer through
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
   makes reachable; `extensions/dictation/ui.solid.tsx`, which upstream deleted as unused in the 2026-12-13 merge,
   stays as a short contract exporting only `capture`, `base64` and the `Recorded`, `Sink` and `Take` types; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
