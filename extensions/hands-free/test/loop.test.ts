@@ -1,0 +1,111 @@
+import { expect, it, vi } from 'vitest'
+import { until } from '../../../test/helpers.ts'
+import type { Recorded, Sink, Take } from '../../dictation/ui.solid.tsx'
+import { createLoop, PAUSE_MS } from '../loop.web.ts'
+
+const settled = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+function fixture(handover: (latest: string) => boolean) {
+  let clock = 0
+  let level = 0
+  let frame: (() => void) | undefined
+  const sinks: Sink[] = []
+  const said: string[] = []
+  const deps = {
+    press: (sink: Sink): Take => {
+      sinks.push(sink)
+      const recorded: Recorded = { blob: new Blob(), seconds: 2, spoke: true, envelope: [] }
+      return {
+        active: () => true,
+        started: Promise.resolve(),
+        release: () => sink.finish(recorded, false),
+        cancel: async () => {},
+      }
+    },
+    onLevel: (listener: () => void) => {
+      frame = listener
+      return () => (frame = undefined)
+    },
+    level: () => level,
+    now: () => clock,
+    transcribe: async () => said.shift() ?? '',
+    handover: vi.fn<(all: string, latest: string) => Promise<boolean>>(async (_all, latest) =>
+      handover(latest),
+    ),
+    submit: vi.fn<(text: string) => Promise<void>>(async () => {}),
+    speak: vi.fn<(text: string) => Promise<void>>(async () => {}),
+    stopSpeaking: vi.fn<() => void>(),
+  }
+  const loop = createLoop(deps)
+  const advance = (ms: number, loud: boolean) => {
+    level = loud ? 0.5 : 0
+    for (let at = 0; at < ms; at += 100) {
+      clock += 100
+      frame?.()
+    }
+  }
+  const speakThenPause = async (words: string) => {
+    said.push(words)
+    advance(1000, true)
+    advance(PAUSE_MS + 100, false)
+    await until(() => said.length === 0)
+    await settled()
+  }
+  return { loop, deps, sinks, speakThenPause }
+}
+
+it('keeps listening through pauses, sends on a spoken hand-over, reads the answer, then listens again', async () => {
+  const { loop, deps, sinks, speakThenPause } = fixture((latest) => /your turn/i.test(latest))
+  loop.start()
+  expect(loop.phase.get()).toBe('listening')
+
+  await speakThenPause('First I want the tests fixed')
+  expect(loop.phase.get()).toBe('listening')
+  expect(loop.heard.get()).toBe('First I want the tests fixed')
+  expect(deps.submit).not.toHaveBeenCalled()
+
+  await speakThenPause('and then the docs. Your turn')
+  await until(() => loop.phase.get() === 'waiting')
+  expect(deps.submit).toHaveBeenCalledWith(
+    'First I want the tests fixed and then the docs. Your turn',
+  )
+  expect(loop.heard.get()).toBe('')
+
+  const recordings = sinks.length
+  await loop.answered('Done: both fixed.')
+  expect(deps.speak).toHaveBeenCalledWith('Done: both fixed.')
+  expect(loop.phase.get()).toBe('listening')
+  expect(sinks.length).toBe(recordings + 1)
+})
+
+it('a tap sends what was heard without asking for a hand-over', async () => {
+  const { loop, deps, speakThenPause } = fixture(() => false)
+  loop.start()
+  await speakThenPause('Look at the failing build')
+  loop.send()
+  await until(() => loop.phase.get() === 'waiting')
+  expect(deps.submit).toHaveBeenCalledWith('Look at the failing build')
+})
+
+it('a failed hand-over check keeps the words and keeps listening', async () => {
+  const { loop, deps, speakThenPause } = fixture(() => {
+    throw new Error('Spoken hand-over needs the classify extension')
+  })
+  loop.start()
+  await speakThenPause('Check the lander')
+  expect(loop.phase.get()).toBe('listening')
+  expect(loop.heard.get()).toBe('Check the lander')
+  expect(loop.error.get()).toContain('classify')
+  expect(deps.submit).not.toHaveBeenCalled()
+})
+
+it('a failed send keeps the words and listens again', async () => {
+  const { loop, deps, speakThenPause } = fixture(() => true)
+  deps.submit.mockRejectedValueOnce(new Error('Conversation #7 is concluded'))
+  loop.start()
+  await speakThenPause('Ship it. Your turn')
+  await until(() => loop.error.get() !== undefined)
+  expect(loop.phase.get()).toBe('listening')
+  expect(loop.heard.get()).toBe('Ship it. Your turn')
+  expect(loop.error.get()).toBe('Conversation #7 is concluded')
+})

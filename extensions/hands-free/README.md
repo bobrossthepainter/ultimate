@@ -1,0 +1,35 @@
+Hands-free: talk to the shown conversation without touching the keyboard; pauses keep listening, a spoken hand-over ("send it", "your turn") sends, and the answer is read aloud before it listens again.
+
+A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud`, which it requires.
+
+## How it works
+
+- **The pill** above the composer of @ultimate, a branch or an open thread (a `composer` renderer; a redirected
+  draft composer gets none) starts and stops the loop. Only one conversation runs it at a time. While it runs, the
+  pill says `listening`, `sending`, `thinking` or `speaking`, the line beside it shows the words heard so far or the
+  last error, and the screen is kept awake (Screen Wake Lock, taken again when the tab is shown).
+- **Listening** records with dictation's page-wide microphone (`capture` from `dictation/ui.solid.tsx`). After at
+  least 0.4 s of voice and a 1.2 s pause (`PAUSE_MS` in `loop.web.ts`), the stretch is cut and transcribed with
+  dictation's `transcribe` action (so `voice-chatgpt`'s ChatGPT login or `OPENAI_API_KEY`), and the next stretch
+  records at once. A pause never sends on its own.
+- **Hand-over:** after each stretch, the `handover` action asks classify (Jev) whether it ends the message by handing
+  the turn over: a send command ("send it", "go", "I'm done", "your turn") or a request to the agent ("what do you
+  think?", "work on that"). At confidence 0.6 or more the words heard so far go to the conversation as the person's
+  input (`steer` while it runs). **send** next to the words sends them at once. Without classify or its key, every
+  stretch shows that error and only **send** sends.
+- **The answer:** once the conversation is idle again, its last assistant message since the send is rewritten for
+  listening (read-aloud's `prepare`) and played by read-aloud's page player, with the shared Speech setting. A final
+  message with no text (a tool-only turn) plays nothing. **talk** stops it and listens again; the lock-screen or
+  AirPods pause pauses it as for any read-aloud.
+- **Ending:** the pill, two minutes without voice, or a microphone that stops on its own (another app took it, the
+  tab was hidden) ends the loop and says why.
+
+## Limits on phones and tablets
+
+The page needs HTTPS for the microphone, and iOS plays sound only after a tap: the tap on the pill is that tap. iOS
+suspends a hidden tab or a locked screen, which ends the loop; keep the screen on and the page in front. While the
+answer plays the microphone is released, so the device's own speaker cannot trigger a send.
+
+## Contract
+
+`refs.ts`: `HandoverAction` (`{ said, latest }` → `{ send }`).
