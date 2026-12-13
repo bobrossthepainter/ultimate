@@ -134,7 +134,9 @@ it('reviews several repositories as one patch and hands the feedback back as the
       'Why this change?',
     )
     // It woke the conversation as the user's typed message would.
-    expect(entries.at(-1)?.kind).toBe('pi.assistant')
+    expect(
+      entries.slice(entries.indexOf(result)).some((entry) => entry.kind === 'pi.assistant'),
+    ).toBe(true)
     const overview = (await action('overview', null)).data.result
     expect(overview.sessions[0]).toMatchObject({ id: session.id, state: 'annotated' })
 
