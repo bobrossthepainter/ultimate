@@ -28,10 +28,12 @@ A fork-only extension (`.ultimate/FORK.md`), on with `dictation` and `read-aloud
   End with **“queue it”** or **“after your answer”** to send a follow-up instead, without the command itself.
   These explicit follow-ups and the button work even without classify or its key.
 - **Headphones:** turn on the headphone icon for this session to keep listening during playback. Use it **only with
-  headphones**: on speakers the mic may hear the answer and send it as your words. A short stretch of voice pauses
-  playback locally. After the pause and transcription, **“stop”** alone ends just the reading, **“next”** skips a
-  paragraph. Otherwise the interrupted sentence starts again, including after a queued follow-up. A normal send ends
-  the reading. With the agent already idle, a follow-up can start while the previous answer finishes playing.
+  headphones**: on speakers the mic may hear the answer and send it as your words. Playback continues through noise and
+  transcription. During reading, only takes with at least 120 ms above the adaptive gate are eligible for upload.
+  Say **“stop”** or **“halt”** to end just the reading, **“next”** to skip a paragraph, **“wait”**, **“pause”** or
+  **“warte”** to pause, **“resume”**, **“continue”** or **“weiter”** to pick up where it paused. Use these commands
+  on their own. A hand-over ends the reading and sends; a queued follow-up lets the reading continue. Other words
+  during playback are ignored, not added to your next message.
 - **The answer:** each completed answer is read in order, waiting if you are talking, as if its
   speaker button were tapped (read-aloud's `read`): the text is highlighted as it is spoken, the button and the
   playback bar follow it, with the shared Speech setting. A final

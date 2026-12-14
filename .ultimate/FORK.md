@@ -440,7 +440,8 @@ so branches adding divergences in parallel do not edit the same lines.
   (`holdBundleSwitch`: a running loop holds the page on its web bundle, since a landing's reload ended a session
   mid-sentence; test in `test/web/client.test.ts`). It uses dictation's `capture` and `transcribe`, and reads each answer through
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
-  makes reachable; `extensions/dictation/ui.solid.tsx`, which upstream deleted as unused in the 2026-12-13 merge,
+  makes reachable. `extensions/read-aloud/speech.web.ts` and its test cover resuming at the current word or
+  paused audio position; `extensions/dictation/ui.solid.tsx`, which upstream deleted as unused in the 2026-12-13 merge,
   stays as a short contract exporting only `capture`, `base64` and the `Recorded`, `Sink` and `Take` types; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
 - Why: v2 removed `voice-live` and side chat's voice turns, which were the user's keyboard-less loop on an iPad. Talk
   with pauses, hand over by voice ("your turn"), hear the answer, talk again. Replaces card 825's side-chat step 1

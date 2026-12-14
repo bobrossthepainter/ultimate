@@ -12,8 +12,16 @@ function fakeVoice(options: { refuse?: () => Error | undefined; slots?: number }
   }
   const requests: { text: string; signal: AbortSignal; resolve: (src: string) => void }[] = []
   const listeners = new Map<string, () => void>()
+  let src = ''
   const audio = {
-    src: '',
+    currentTime: 0,
+    get src() {
+      return src
+    },
+    set src(value: string) {
+      src = value
+      audio.currentTime = 0
+    },
     playbackRate: 1,
     duration: 2,
     paused: true,
@@ -124,6 +132,28 @@ it('a long sentence starts with its first clause while the rest is still being r
   await flush()
   await flush()
   expect(player.state.get()).toMatchObject({ playing: false })
+})
+
+it('resumes the paused clip in a later clause without reloading it or replaying earlier clauses', async () => {
+  const { player, requests, audio } = fakeVoice()
+  const text =
+    'There are two parts to this answer, and this second part should continue where we paused.'
+  player.load('turn', splitReply([{ text, final: true }]).sentences, false)
+  player.play(0)
+  await until(() => requests.length === 1)
+  requests[0].resolve('data:first')
+  await until(() => audio.played.length === 1)
+  requests[1].resolve('data:second')
+  audio.end()
+  await until(() => audio.played.length === 2)
+  audio.currentTime = 1.25
+  player.pause()
+  player.resume()
+  await until(() => audio.played.length === 3)
+  expect(audio.src).toBe('data:second')
+  expect(audio.currentTime).toBe(1.25)
+  audio.end()
+  await player.idle()
 })
 
 it('a voice slower than real time keeps three clause requests in flight across sentences, plays in order and aborts them all on stop', async () => {

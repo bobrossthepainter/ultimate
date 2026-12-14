@@ -44,7 +44,7 @@ function fixture(handover: (latest: string) => boolean, dictationHeardVoice = tr
     },
     level: () => level,
     now: () => clock,
-    transcribe: async () => said.shift() ?? '',
+    transcribe: vi.fn<() => Promise<string>>(async () => said.shift() ?? ''),
     handover: vi.fn<(all: string, latest: string) => Promise<boolean>>(async (_all, latest) =>
       handover(latest),
     ),
@@ -257,28 +257,58 @@ it('takes a steer and a queued follow-up while working, and reads both answers i
   expect(deps.speak.mock.calls.map(([answer]) => answer.entry)).toEqual([1, 2])
 })
 
-it('pauses only with headphones, resumes after a thought, and keeps short playback commands out of the draft', async () => {
-  const { loop, deps, advance, said, speakThenPause } = fixture(() => false)
+function readingFixture() {
+  const test = fixture((latest) => latest.endsWith('your turn'))
+  const { loop, deps } = test
   const reading = Promise.withResolvers<void>()
   deps.speak.mockReturnValueOnce(reading.promise)
   deps.stopSpeaking.mockImplementation(() => reading.resolve())
   loop.start()
   loop.update(false, [{ entry: 1, text: 'First.\n\nSecond.' }])
-  advance(500, true)
-  expect(deps.pause).not.toHaveBeenCalled()
   loop.setHeadphones(true)
-  advance(300, true)
-  expect(deps.pause).toHaveBeenCalledOnce()
-  await speakThenPause('Before I forget')
-  expect(deps.resume).toHaveBeenCalledOnce()
-  said.push('Next!')
-  advance(300, true)
-  advance(PAUSE_MS + 100, false)
-  await until(() => deps.next.mock.calls.length === 1)
-  await speakThenPause('Stop.')
-  expect(loop.phase.get()).toBe('listening')
-  expect(loop.heard.get()).toBe('Before I forget')
+  return test
+}
+
+it('keeps reading through clatter and unrelated speech, and discards a spike even at the take limit', async () => {
+  const { loop, deps, advance, speakThenPause } = readingFixture()
+  advance(19_900, false)
+  advance(100, 1)
+  await loop.settled()
+  expect(deps.transcribe).not.toHaveBeenCalled()
+  await speakThenPause('')
+  await speakThenPause('Where are the plates?')
+  expect(loop.heard.get()).toBe('')
+  expect(deps.pause).not.toHaveBeenCalled()
+  expect(deps.stopSpeaking).not.toHaveBeenCalled()
   expect(deps.submit).not.toHaveBeenCalled()
+  expect(loop.phase.get()).toBe('speaking')
+})
+
+it('acts on next and stop only after transcription, without asking for a hand-over', async () => {
+  const { loop, deps, advance, said, speakThenPause } = readingFixture()
+  await speakThenPause('Next!')
+  expect(deps.next).toHaveBeenCalledOnce()
+  said.push('Stop.')
+  advance(300, true)
+  expect(deps.pause).not.toHaveBeenCalled()
+  expect(deps.stopSpeaking).not.toHaveBeenCalled()
+  advance(PAUSE_MS + 100, false)
+  await loop.settled()
+  expect(deps.stopSpeaking).toHaveBeenCalledOnce()
+  expect(loop.phase.get()).toBe('listening')
+  expect(deps.handover).not.toHaveBeenCalled()
+  expect(loop.heard.get()).toBe('')
+})
+
+it('wait pauses the reading until resume, not just until the next quiet frame', async () => {
+  const { deps, speakThenPause } = readingFixture()
+  await speakThenPause('Wait!')
+  expect(deps.pause).toHaveBeenCalledOnce()
+  await speakThenPause('')
+  expect(deps.resume).not.toHaveBeenCalled()
+  await speakThenPause('Resume.')
+  expect(deps.resume).toHaveBeenCalledOnce()
+  expect(deps.handover).not.toHaveBeenCalled()
 })
 
 it('waits for speech already in progress, continues after queueing, and stops reading on a steer', async () => {
@@ -296,7 +326,8 @@ it('waits for speech already in progress, continues after queueing, and stops re
   expect(deps.speak).toHaveBeenCalledOnce()
   await speakThenPause('Run tests after your answer.')
   expect(deps.submit).toHaveBeenLastCalledWith('Run tests', 'followUp')
-  expect(deps.resume).toHaveBeenCalledOnce()
+  expect(deps.pause).not.toHaveBeenCalled()
+  expect(deps.stopSpeaking).not.toHaveBeenCalled()
   await speakThenPause('Actually, stop the tests. Your turn')
   expect(deps.submit).toHaveBeenLastCalledWith('Actually, stop the tests. Your turn', 'steer')
   expect(deps.stopSpeaking).toHaveBeenCalledOnce()

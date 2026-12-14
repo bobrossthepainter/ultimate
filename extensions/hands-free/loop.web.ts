@@ -3,7 +3,7 @@ import type { Recorded, Sink, Take } from '../dictation/ui.solid.tsx'
 
 export const PAUSE_MS = 1200
 export const QUIET_END_MS = 120_000
-const INTERRUPT_MS = 120
+const SHORT_VOICE_MS = 120
 const MAX_TAKE_MS = 20_000
 const QUEUE = /(?:^|[,\s]+)(?:(?:queue|cue) it|after your answer)[.!?…]*$/i
 const VOICED_MS = 400
@@ -16,6 +16,15 @@ const FLOOR_RISE_MS = 1000
 const FLOOR_FALL_MS = 100
 const NOISY_HINT_MS = 3000
 const QUIT_LISTENING = /(?:^|,\s*|\s)(?:(?:quit|stop)\s+listening|hör\s+auf,?\s+zuzuhören)[.!?…]*$/i
+
+function playbackCommand(text: string) {
+  const word = text.toLowerCase().replace(/[.!?…]+$/, '')
+  if (word === 'next') return 'next'
+  if (word === 'stop' || word === 'halt') return 'stopSpeaking'
+  if (word === 'wait' || word === 'pause' || word === 'warte') return 'pause'
+  if (word === 'resume' || word === 'continue' || word === 'weiter') return 'resume'
+  return undefined
+}
 
 export type Phase = 'off' | 'listening' | 'sending' | 'waiting' | 'speaking'
 
@@ -65,7 +74,6 @@ export function createLoop(deps: LoopDeps) {
   let processing = 0
   let busy = false
   let reading: Answer | undefined
-  let paused = false
   const answers: Answer[] = []
 
   const turn = (gen: number) => gen === generation && phase.get() !== 'off'
@@ -74,7 +82,7 @@ export function createLoop(deps: LoopDeps) {
 
   function arm() {
     const gen = generation
-    const ending: Ending = { force: false, ours: false, voiced: false }
+    const ending: Ending = { force: false, ours: false, voiced: false, reading }
     const sink: Sink = {
       recording: () => {
         quietSince = takeStart = deps.now()
@@ -101,7 +109,6 @@ export function createLoop(deps: LoopDeps) {
     current = undefined
     take.ending.ours = true
     take.ending.force = force
-    take.ending.reading = reading
     processing++
     released = take.release().finally(() => {
       processing--
@@ -118,31 +125,35 @@ export function createLoop(deps: LoopDeps) {
   }
 
   async function chunk(gen: number, recorded: Recorded, ending: Ending) {
+    let said = heard.get()
     try {
-      const transcript =
-        recorded.spoke || ending.voiced ? (await deps.transcribe(recorded)).trim() : ''
+      const voiced = ending.voiced || (!ending.reading && recorded.spoke)
+      const transcript = voiced ? (await deps.transcribe(recorded)).trim() : ''
       const quit = QUIT_LISTENING.exec(transcript)
       const latest = quit ? transcript.slice(0, quit.index).trimEnd() : transcript
       if (!turn(gen)) {
         if (latest) keep(latest)
         return
       }
-      if (ending.reading && /^(stop|next)[.!?…]*$/i.test(latest)) {
-        if (reading === ending.reading) {
-          paused = false
-          if (/^next/i.test(latest)) deps.next()
-          else deps.stopSpeaking()
+      if (ending.reading && !quit) {
+        const command = playbackCommand(latest)
+        if (command) {
+          if (reading === ending.reading) deps[command]()
+          return
         }
-        return
       }
-      if (latest) heard.set(heard.get() ? `${heard.get()} ${latest}` : latest)
+      if (latest) said = said ? `${said} ${latest}` : latest
+      if (!ending.reading || quit) heard.set(said)
       if (quit) return stop()
-      const said = heard.get()
       const queue = QUEUE.exec(said)
       const message = queue ? said.slice(0, queue.index).trimEnd() : said
       if (!message) return heard.set('')
       const send = ending.force || queue || (latest && (await deps.handover(message, latest)))
-      if (!send || !turn(gen)) return
+      if (!turn(gen)) {
+        if (ending.reading && send && latest) keep(latest)
+        return
+      }
+      if (!send) return
       submitting = true
       phase.set('sending')
       try {
@@ -159,8 +170,10 @@ export function createLoop(deps: LoopDeps) {
       heard.set('')
       error.set(undefined)
     } catch (failure) {
-      if (turn(gen)) failed(failure)
-      else if (phase.get() === 'off')
+      if (turn(gen)) {
+        heard.set(said)
+        failed(failure)
+      } else if (phase.get() === 'off')
         error.set(
           `The last words were not transcribed: ${failure instanceof Error ? failure.message : String(failure)}`,
         )
@@ -182,16 +195,18 @@ export function createLoop(deps: LoopDeps) {
       floor + (speechPeak - floor) * SPEECH_PEAK_FRACTION,
     )
     if (level > gate) {
+      if (!voicedMs) current.ending.reading = reading
       peak = Math.max(peak, level)
       voicedMs += elapsed
-      if (voicedMs >= INTERRUPT_MS) speechPeak = Math.max(speechPeak, level)
+      if (voicedMs >= SHORT_VOICE_MS) speechPeak = Math.max(speechPeak, level)
       quietSince = lastVoice = now
     } else if (phase.get() === 'listening' && now - lastVoice >= QUIET_END_MS) return stop()
-    current.ending.voiced = peak > gate && voicedMs >= (reading ? INTERRUPT_MS : VOICED_MS)
+    current.ending.voiced =
+      peak > gate && voicedMs >= (current.ending.reading ? SHORT_VOICE_MS : VOICED_MS)
     if (!noisySince && floor > NOISY_ROOM_LEVEL && now - quietSince >= PAUSE_MS) noisySince = now
     noisy.set(noisySince > 0 && now - noisySince < NOISY_HINT_MS && floor > NOISY_ROOM_LEVEL)
     if (now - takeStart >= MAX_TAKE_MS) {
-      if (reading && !voicedMs) {
+      if (current.ending.reading && !current.ending.voiced) {
         void current.cancel()
         arm()
       } else cut(false)
@@ -202,7 +217,6 @@ export function createLoop(deps: LoopDeps) {
         sync()
       }
     }
-    if (reading && !paused && (processing || voicedMs >= INTERRUPT_MS)) paused = deps.pause()
   }
 
   function sync() {
@@ -211,6 +225,7 @@ export function createLoop(deps: LoopDeps) {
     if (!talking && !reading && answers.length) {
       const answer = answers.shift()!
       reading = answer
+      if (current) current.ending.reading = reading
       if (!headphones.get()) {
         void current?.cancel()
         current = undefined
@@ -223,12 +238,8 @@ export function createLoop(deps: LoopDeps) {
         .then(() => {
           if (reading !== answer) return
           reading = undefined
-          paused = false
           sync()
         })
-    } else if (!talking && paused) {
-      paused = false
-      deps.resume()
     }
     const next = submitting ? 'sending' : reading ? 'speaking' : busy ? 'waiting' : 'listening'
     if (next === 'listening' && phase.get() !== next) lastVoice = deps.now()
@@ -249,7 +260,7 @@ export function createLoop(deps: LoopDeps) {
     if (reading) deps.stopSpeaking()
     reading = undefined
     answers.length = 0
-    paused = busy = false
+    busy = false
     headphones.set(false)
     noisy.set(false)
     noisySince = speechPeak = 0

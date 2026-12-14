@@ -88,7 +88,7 @@ export type SpeechEvents = {
 }
 
 export type SpeechEngine = {
-  say: (text: string, rate: number, events: SpeechEvents) => void
+  say: (text: string, rate: number, events: SpeechEvents, resumeAt?: number) => void
   prefetch?: (text: string) => void
   unlock?: () => void
   halt: () => void
@@ -140,9 +140,9 @@ export function speakSystem(text: string): Promise<void> {
 export function systemVoice(): SpeechEngine {
   let primed = false
   return {
-    say(text, rate, events) {
+    say(text, rate, events, resumeAt) {
       globalThis.speechSynthesis?.cancel()
-      queueSystemSpeech(text, {
+      queueSystemSpeech(text.slice(resumeAt), {
         ...events,
         rate,
         error: (code) => (code === 'not-allowed' ? events.blocked() : events.end()),
@@ -233,6 +233,8 @@ export function fetchedVoice(options: {
     slot(signal).then(() => options.load(part, signal).finally(release))
   const fetched = new Map<string, { controller: AbortController; parts: Promise<string>[] }>()
   let turn = 0
+  let clause = 0
+  let loaded = false
   let unlocked = false
   let clipEvents: Partial<Record<'playing' | 'ended' | 'error', () => void>> = {}
   for (const type of ['playing', 'ended', 'error'] as const)
@@ -274,7 +276,8 @@ export function fetchedVoice(options: {
         error: () => (settle(), reject(new Error('The audio could not play'))),
       }
       clipEvents = events
-      audio.src = src
+      if (!loaded) audio.src = src
+      loaded = true
       audio.playbackRate = rate
       void audio
         .play()
@@ -283,16 +286,18 @@ export function fetchedVoice(options: {
     })
   async function play(text: string, rate: number, events: SpeechEvents, mine: number) {
     const parts = request(text)
-    const first = clauses(text)[0]
+    const partsText = clauses(text)
+    const from = clause
     try {
-      for (const [at, part] of parts.entries()) {
-        const src = await part
+      for (; clause < parts.length; clause++) {
+        const src = await parts[clause]
         if (mine !== turn) return
         await clip(src, rate, () => {
-          if (at === 0 && mine === turn)
-            events.start(((audio.duration / rate) * text.length) / first.length)
+          if (clause === from && mine === turn)
+            events.start(((audio.duration / rate) * text.length) / partsText[from].length)
         })
         if (mine !== turn) return
+        loaded = false
       }
       if (fetched.get(text)?.parts === parts) fetched.delete(text)
       events.end()
@@ -305,8 +310,12 @@ export function fetchedVoice(options: {
     }
   }
   return {
-    say(text, rate, events) {
+    say(text, rate, events, resumeAt) {
       halt()
+      if (resumeAt === undefined) {
+        clause = 0
+        loaded = false
+      }
       for (const other of fetched.keys()) if (other !== text) drop(other)
       inProcess('a sentence plays only on this open page', play(text, rate, events, turn))
     },
@@ -322,6 +331,8 @@ export function fetchedVoice(options: {
     halt,
     reset() {
       halt()
+      clause = 0
+      loaded = false
       for (const text of fetched.keys()) drop(text)
     },
   }
@@ -359,7 +370,7 @@ export function createPlayer(options: {
     if (!now.playing && !now.paused && !now.streaming) release()
   }
 
-  function play(index: number) {
+  function play(index: number, resumeAt?: number) {
     const item = items[index]
     if (!item) return
     if (options.listening()) {
@@ -374,14 +385,16 @@ export function createPlayer(options: {
     let boundaries = false
     let audible: number | undefined
     const rate = options.rate()
-    const startedAt = Date.now()
+    const offset = resumeAt ?? 0
+    const startedAt = Date.now() - (offset / charsPerSecond(rate)) * 1000
     const show = (at: number) => {
-      const charIndex = item.starts.findLast((start) => start <= at) ?? 0
+      const charIndex = item.starts.findLast((start) => start <= at + offset) ?? 0
       if (charIndex > state.get().charIndex) publish({ charIndex })
     }
     const start = (seconds?: number) => {
       if (mine !== token) return
       audible = Date.now()
+      show(0)
       const speed =
         seconds && Number.isFinite(seconds) ? item.text.length / seconds : charsPerSecond(rate)
       stopWordClock = options.frame(() => {
@@ -396,17 +409,25 @@ export function createPlayer(options: {
     const finished = () => {
       if (mine !== token) return
       stopWordClock?.()
-      if (audible !== undefined) learn(rate, item.text.length, (Date.now() - audible) / 1000)
+      if (audible !== undefined)
+        learn(rate, item.text.length - offset, (Date.now() - audible) / 1000)
       if (items[index + 1]) play(index + 1)
       else publish({ playing: false, charIndex: -1 })
     }
     const blocked = () => {
       if (mine !== token) return
       halt()
-      publish({ charIndex: -1, playing: false, paused: true, blocked: true })
+      publish({ playing: false, paused: true, blocked: true })
     }
-    publish({ index, charIndex: -1, playing: true, paused: false, blocked: false, startedAt })
-    engine.say(item.text, rate, { start, boundary, end: finished, blocked })
+    publish({
+      index,
+      charIndex: resumeAt ?? -1,
+      playing: true,
+      paused: false,
+      blocked: false,
+      startedAt,
+    })
+    engine.say(item.text, rate, { start, boundary, end: finished, blocked }, resumeAt)
     prefetchNext()
   }
 
@@ -478,12 +499,13 @@ export function createPlayer(options: {
     },
     resume() {
       const now = state.get()
-      if (now.paused) play(Math.max(0, now.index))
+      if (now.paused) play(Math.max(0, now.index), now.charIndex >= 0 ? now.charIndex : undefined)
     },
     toggle() {
       const now = state.get()
       if (now.playing) this.pause()
-      else if (items.length) play(now.paused ? Math.max(0, now.index) : 0)
+      else if (now.paused) this.resume()
+      else if (items.length) play(0)
     },
     stop() {
       drop()
