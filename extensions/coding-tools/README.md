@@ -21,7 +21,7 @@ resolve it under the working directory and fail with `ENOENT: <cwd>/https:/…`.
 Bash calls without `timeout` have a 600-second tripwire ceiling. `ULTIMATE_BASH_TIMEOUT` overrides that default
 in seconds and is read at each call; it must be positive and finite. A tripwire timeout stops the process and reports
 how to request a longer explicit timeout. Both it and Pi's ordinary error for an explicit timeout first name
-`background: true` for servers and long runs, so an agent backgrounds a test suite instead of raising the timeout.
+`background: true` for long runs, with `server: true` for dev servers and watchers.
 
 A bash call with `interruptible: true` (waits and polls: CI checks, deploys, a file appearing) ends early when a steer
 is queued in its conversation: the tool watches the conversation's `pi.inbox` and cancels the command, which kills its
@@ -30,9 +30,11 @@ tail truncation keeps it) as an ordinary result, so the run goes on and the stee
 instead of after the wait. Follow-ups never interrupt. A marked command that changes things (`git push|commit|merge`,
 an `install` or `migrate` word) is refused with a hint to split it, so a steer can never cut it mid-way.
 
-A bash call with `background: true` (dev servers, watchers) starts the command in its own process group through
+A bash call with `background: true` (builds, dev servers, watchers) starts the command in its own process group through
 the exec service's `start` (where the working directory lives) and returns at once with the group id, a log of its output and `kill -- -<pgid>`.
-The pid and command files live in `<home>/background/<conversation>/`, on this machine only; the log lives in `<work home>/background/<conversation>/` (`ULTIMATE_WORK_HOME`, the home by default), where the command runs. All are named after the Ultimate process that started them.
+By default the job keeps an idle instance awake until it finishes. For a dev server, preview or watcher whose
+exit nobody is waiting for, also set `server: true`: the instance may suspend and stop it.
+The pid and command files live in `<home>/background/<conversation>/`, on this machine only; the log lives in `<work home>/background/<conversation>/` (`ULTIMATE_WORK_HOME`, the home by default), where the command runs. Group names include a host launch ID that survives extension reloads but changes on restart, even if the PID is reused.
 On a non-local target the shell first prints `ultimate-pgid:$$`, its group's id there, which the result's `kill -- -<pgid>` names instead of the local `ssh`'s; Ultimate itself stops the local holder, which stops the remote group. There the work home must be on the same target, else the call refuses.
 After spawning, the call commits a check that the conversation and its owners are not concluded, together with the
 group's entry in the root's `coding-tools.background` document (`BackgroundGroups` in `api.ts`) and the event
@@ -42,7 +44,7 @@ counts a conversation with a group there as under way, so a landing leaves it op
 Concluding emits `conversations.concluded` with the conversation and every conversation it owns; the
 `stop-background` reactor takes their groups from the document into a durable effect that stops them and removes
 their files. Each open stops the groups an earlier process started and drops them from the document, so a restart
-ends every background process; the agent starts it again. A pid is signalled only while its pid file still names it with the start time it recorded.
+ends every background process; the agent gets a notice to rerun it only if still needed. A pid is signalled only while its pid file still names it with the start time it recorded.
 
 When a background group ends on its own or is killed, the process that started it writes one
 `coding-tools.background-ended` entry (`refs.ts`) to the conversation, keyed by the group's name: the command, the

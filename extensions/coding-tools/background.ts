@@ -17,7 +17,6 @@ export type Started = { conversation: ConversationId; name: string }
 
 const groups = (home: string) => join(home, 'background')
 const conversationGroups = (home: string, id: string) => join(groups(home), id)
-export const startedByThisProcess = (name: string) => name.startsWith(`${process.pid}-`)
 const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 export const dropHostNodeEnv = 'unset NODE_ENV'
 
@@ -30,6 +29,7 @@ export async function startBackground(
   conversation: ConversationId,
   cwd: string,
   command: string,
+  owner: string,
   signal?: AbortSignal,
 ) {
   const directory = conversationGroups(host.home, String(conversation))
@@ -43,7 +43,7 @@ export async function startBackground(
   await mkdir(directory, { recursive: true })
   await mkdir(logs, { recursive: true })
   signal?.throwIfAborted()
-  const name = `${process.pid}-${randomUUID()}`
+  const name = `${owner}-${randomUUID()}`
   const pidFile = join(directory, `${name}.pid`)
   const log = join(logs, `${name}.log`)
   writeFileSync(log, '')
@@ -131,26 +131,32 @@ function targetGroup(stdout: Readable, log: string, signal?: AbortSignal) {
   ).finally(() => stdout.off('data', data))
 }
 
-export async function recordStarted(tx: Tx, { conversation, name }: Started) {
-  const { started } = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
-  started[conversation] = [...(started[conversation] ?? []), name]
+export async function recordStarted(tx: Tx, { conversation, name }: Started, server = false) {
+  const state = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
+  state.started[conversation] = [...(state.started[conversation] ?? []), name]
+  if (!server) state.finite = [...(state.finite ?? []), name]
 }
 
 export async function forgetStarted(tx: Tx, keep: (name: string) => boolean) {
-  const { started } = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
-  for (const [conversation, names] of Object.entries(started)) {
+  const state = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
+  if (state.finite) state.finite = state.finite.filter(keep)
+  for (const [conversation, names] of Object.entries(state.started)) {
     const kept = names.filter(keep)
-    if (kept.length) started[conversation] = kept
-    else delete started[conversation]
+    if (kept.length) state.started[conversation] = kept
+    else delete state.started[conversation]
   }
 }
 
 export async function takeStarted(tx: Tx, conversations: ConversationId[]) {
-  const { started } = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
+  const state = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
   const taken: Started[] = []
   for (const conversation of conversations) {
-    for (const name of started[conversation] ?? []) taken.push({ conversation, name })
-    delete started[conversation]
+    for (const name of state.started[conversation] ?? []) taken.push({ conversation, name })
+    delete state.started[conversation]
+  }
+  if (state.finite && taken.length) {
+    const removed = new Set(taken.map(({ name }) => name))
+    state.finite = state.finite.filter((name) => !removed.has(name))
   }
   return taken
 }
@@ -165,7 +171,7 @@ export async function stopStarted(home: string, workHome: string, taken: Started
   }
 }
 
-const groupLog = /^\d+-[0-9a-f-]{36}\.log$/
+const groupLog = /^\d+-(?:[0-9a-f-]{36}-)?[0-9a-f-]{36}\.log$/
 const logOf = (workHome: string, conversation: ConversationId | string, name: string) =>
   join(conversationGroups(workHome, String(conversation)), `${name}.log`)
 
@@ -220,7 +226,7 @@ async function unannounced(home: string, workHome: string, keep: (name: string) 
 export async function sweepEarlierProcesses(
   home: string,
   workHome: string,
-  keep = startedByThisProcess,
+  keep: (name: string) => boolean,
   announce: (swept: Swept) => Promise<void> = async () => {},
 ) {
   const swept = await unannounced(home, workHome, keep)

@@ -1,13 +1,17 @@
-import { defineExtension } from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { defineExtension, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { UserInputEvent } from '../../shared/events.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { AutomationsApi } from '../automations/api.ts'
+import { BackgroundGroups } from '../coding-tools/api.ts'
 import { StateAction } from './refs.ts'
 import type { LifecycleState } from './refs.ts'
 
 export async function state(host: ExtensionHost, now = Date.now()): Promise<LifecycleState> {
-  const wake = host.harness().wake()
+  const harness = host.harness()
+  const groups = await harness.snapshot(BackgroundGroups, ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+  const wake = harness.wake()
   const automations = host.want(AutomationsApi)
   const [input] = await host.eventLog.recent({ events: [UserInputEvent], limit: 1 })
   const wakes = [
@@ -16,7 +20,7 @@ export async function state(host: ExtensionHost, now = Date.now()): Promise<Life
   ].toSorted((a, b) => a.at - b.at)
   return {
     now,
-    active: wake.active,
+    active: wake.active || Boolean(groups?.finite?.length),
     busy: host
       .conversations()
       .filter((conversation) => conversation.busy)

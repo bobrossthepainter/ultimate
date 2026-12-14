@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux'
 import type { ConversationId } from '@earendil-works/pi-durable'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -9,6 +10,8 @@ import type { createBashTool } from '@earendil-works/pi-durable/tools'
 import codingTools from '../../server.ts'
 import { sweepEarlierProcesses } from '../../background.ts'
 import { BackgroundEndedEntry } from '../../refs.ts'
+import { BackgroundGroups } from '../../api.ts'
+import type { LifecycleState } from '../../../lifecycle/refs.ts'
 import { context } from '../../../../server/harness.ts'
 import { groupAlive, groupTarget, spawnGroup, stopGroup } from '../../../../lib/process-group.ts'
 import { apis, fauxServer, post, removeTemp, temp, until } from '../../../../test/helpers.ts'
@@ -20,6 +23,11 @@ const started: number[] = []
 
 beforeEach(async () => {
   directory = await temp('ultimate-background-')
+  await mkdir(join(directory, '.ultimate'))
+  await writeFile(
+    join(directory, '.ultimate/settings.json'),
+    '{"extensions":{"enable":["lifecycle"]}}',
+  )
 })
 afterEach(async () => {
   const [closing, home, groups] = [servers.splice(0), directory, started.splice(0)]
@@ -40,9 +48,14 @@ async function boot() {
   return server
 }
 
-async function background(server: Server, conversation: ConversationId, command: string) {
+async function background(
+  server: Server,
+  conversation: ConversationId,
+  command: string,
+  flags: { server?: boolean } = {},
+) {
   server.host.faux!.setResponses([
-    fauxAssistantMessage([fauxToolCall('bash', { command, background: true })], {
+    fauxAssistantMessage([fauxToolCall('bash', { command, background: true, ...flags })], {
       stopReason: 'toolUse',
     }),
     fauxAssistantMessage('Started'),
@@ -64,6 +77,46 @@ const conversationAction = (server: Server, name: string, ids: number[]) =>
   post(server, `/api/extensions/conversations/actions/${name}`, { args: { ids } })
 const groupsOf = async (server: Server, id: number) =>
   readdir(join(server.host.home, 'background', String(id))).catch(() => [])
+
+const lifecycle = async (server: Server) =>
+  (await post(server, '/api/extensions/lifecycle/actions/state', { args: {} })).data
+    .result as LifecycleState
+
+it('keeps an idle instance active until the last job exits or concludes, but not for a server', async () => {
+  const server = await boot()
+  const id = await create(server)
+  const dev = await background(server, id, 'exec sleep 300', { server: true })
+  await until(async () => !(await lifecycle(server)).active)
+  const job = await background(server, id, 'exec sleep 300')
+  const other = await create(server)
+  const build = await background(server, other, 'exec sleep 300')
+  await until(async () => !(await lifecycle(server)).busy.length && !server.harness.wake().active)
+  expect((await lifecycle(server)).active).toBe(true)
+  await conversationAction(server, 'conclude', [other])
+  await until(() => !groupAlive(build.pgid) && !server.harness.wake().active)
+  expect((await lifecycle(server)).active).toBe(true)
+  server.host.faux!.setResponses([fauxAssistantMessage('Done')])
+  process.kill(groupTarget(job.pgid), 'SIGTERM')
+  await until(async () => !(await lifecycle(server)).active)
+  expect(groupAlive(dev.pgid)).toBe(true)
+  const groups = await server.harness.snapshot(BackgroundGroups, server.root.id, context)
+  expect(groups?.started[id]).toHaveLength(1)
+})
+
+it('releases a finite job on a host restart even when the PID is reused', async () => {
+  const server = await boot()
+  const id = await create(server)
+  const job = await background(server, id, 'exec sleep 300')
+  await until(() => !server.harness.wake().active)
+  expect((await lifecycle(server)).active).toBe(true)
+  await server.close()
+  servers.splice(0)
+  const reopened = await boot()
+  await until(() => !groupAlive(job.pgid))
+  await until(async () => !(await lifecycle(reopened)).active)
+  const groups = await reopened.harness.snapshot(BackgroundGroups, reopened.root.id, context)
+  expect(groups?.started[id]).toBeUndefined()
+})
 
 it('starts a command in its own group, logs its output and stops by the returned group', async () => {
   const server = await boot()
@@ -137,6 +190,7 @@ it('stops the new group when the commit that records it fails', async () => {
     skills: () => [],
     emit: (async () => undefined) as never,
     onOpen: () => {},
+    resource: (_key, make) => make(),
     react: () => {},
   }).tools!.find((tool) => tool.name === 'bash') as ReturnType<typeof createBashTool>
   const spawned: number[] = []
@@ -162,17 +216,22 @@ it('stops the new group when the commit that records it fails', async () => {
   ).toBe(true)
 })
 
-it('stops on open what an earlier process recorded and keeps its own', async () => {
+it('keeps its own group on reload but sweeps legacy records even with the same PID', async () => {
   const server = await boot()
   const id = await create(server)
   const own = await background(server, id, 'exec sleep 300')
   const earlier = join(server.host.home, 'background', '999')
   await mkdir(earlier, { recursive: true })
-  const leftover = spawnGroup('sleep', ['300'], { pidFile: join(earlier, '1234567-x.pid') })
+  const leftover = spawnGroup('sleep', ['300'], {
+    pidFile: join(earlier, `${process.pid}-${randomUUID()}.pid`),
+  })
   const leftoverPid = leftover.child.pid!
   try {
-    await sweepEarlierProcesses(server.host.home, server.host.workHome)
-    expect(groupAlive(leftoverPid)).toBe(false)
+    server.vite.watcher.emit(
+      'change',
+      join(server.host.ultimateRoot, 'extensions/coding-tools/server.ts'),
+    )
+    await until(() => !groupAlive(leftoverPid))
     expect(groupAlive(own.pgid)).toBe(true)
   } finally {
     await stopGroup(leftoverPid, { leader: leftover })

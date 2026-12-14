@@ -445,3 +445,12 @@ so branches adding divergences in parallel do not edit the same lines.
 - Why: v2 removed `voice-live` and side chat's voice turns, which were the user's keyboard-less loop on an iPad. Talk
   with pauses, hand over by voice ("your turn"), hear the answer, talk again. Replaces card 825's side-chat step 1
 - Upstream: candidate (a give-back PR needs the user's go)
+
+### Finite background jobs keep an idle instance awake
+
+- Touches: `extensions/coding-tools/` (Bash `server` option, background registrations, launch identity and cleanup),
+  `extensions/lifecycle/` (`state.active`), `test/e2e/ssh-exec.test.ts` (launch identity)
+- Why: Background builds have no durable task, so an idle shutdown could kill them. Count them until they end,
+  except explicit servers. Distinguish host launches even when a container reuses the PID so stale groups cannot
+  keep an instance awake after restart.
+- Upstream: candidate

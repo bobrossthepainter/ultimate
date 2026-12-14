@@ -4,10 +4,10 @@ import { defineEntry } from '@earendil-works/pi-durable'
 import { defineEvent } from '../../shared/events.ts'
 import { actionRef, docRef } from '../../shared/extension-api.ts'
 
-/** On the root: bash groups still running, by the conversation that started them. */
-export const BackgroundGroupsDoc = docRef<{ started: Record<string, string[]> }>(
-  'coding-tools.background',
-)
+/** All running bash groups by conversation, and the subset of group names that keep the instance awake. */
+export type BackgroundState = { started: Record<string, string[]>; finite?: string[] }
+/** On the root: bash groups still running. */
+export const BackgroundGroupsDoc = docRef<BackgroundState>('coding-tools.background')
 /** On the root: test task keys that still owe each conversation an input. */
 export const PendingWorkDoc = docRef<{ pending: Record<string, Record<string, 'test'>> }>(
   'coding-tools.pending',

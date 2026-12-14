@@ -53,7 +53,6 @@ import {
   recordStarted,
   startBackground,
   type Started,
-  startedByThisProcess,
   stopStarted,
   sweepEarlierProcesses,
   type Swept,
@@ -63,7 +62,7 @@ import { logTail } from '../../lib/log-tail.ts'
 import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { ignoring, inProcess, isMissing, settled } from '../../lib/errors.shared.ts'
 import { getOrThrow } from '@earendil-works/pi-durable/env'
-import { bashRefusal, readRefusal, urlReadRefusal } from './refusals.ts'
+import { bashRefusal, readRefusal, serverHint, urlReadRefusal } from './refusals.ts'
 import { createsExtension, skillHints, SkillHints } from './skill-hints.ts'
 
 const homesOf = (userHome: string) => [...new Set([userHome, homedir()])]
@@ -153,7 +152,8 @@ function defaultBashTimeout() {
 }
 
 const backgroundHint =
-  'For a server or a long run (a full test suite, a build), pass `background: true` instead: the call returns at once and the exit wakes you.'
+  'For a long run, pass `background: true` instead: the call returns at once and the exit wakes you. ' +
+  serverHint
 const bashTripwireMessage = (seconds: number) =>
   `Tripwire: bash ran past the ${seconds} s default limit and was stopped. ${backgroundHint} Otherwise pass a longer timeout.`
 
@@ -388,6 +388,7 @@ export default function codingTools(
     | 'notice'
     | 'onOpen'
     | 'react'
+    | 'resource'
     | 'skills'
   >,
 ) {
@@ -460,6 +461,8 @@ export default function codingTools(
       })
     }, BACKGROUND_CONTEXT)
   }
+  const owner = host.resource('coding-tools.background', () => `${process.pid}-${randomUUID()}`)
+  const startedByThisProcess = (name: string) => name.startsWith(`${owner}-`)
   host.onOpen(() =>
     sweepEarlierProcesses(host.home, host.workHome, startedByThisProcess, reportRestart)
       .then(() =>
@@ -514,14 +517,21 @@ export default function codingTools(
     background: opt(
       bool({
         description:
-          'For servers and other long-running processes: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it when this conversation concludes or Ultimate restarts.',
+          'For long jobs and servers: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it when this conversation concludes or Ultimate restarts.',
+      }),
+    ),
+    server: opt(
+      bool({
+        description:
+          'With background: true only. Set for dev servers, previews and watchers whose exit you are not waiting for: they may stop on idle suspension. Leave off for jobs like builds to keep the instance awake until they finish.',
       }),
     ),
   })
   const tracedBashTool = defineTool({
     ...shell,
     parameters,
-    async execute({ interruptible, background, ...args }, api, context) {
+    async execute({ interruptible, background, server, ...args }, api, context) {
+      if (server && !background) throw new Error('Use `server: true` only with `background: true`.')
       const refused = bashRefusal(
         args.command,
         { interruptible, background },
@@ -536,12 +546,13 @@ export default function codingTools(
           api.conversationId,
           api.env.cwd,
           args.command,
+          owner,
           context.abortSignal,
         )
         const concluded = await api
           .commit(async (tx) => {
             if (await concludedWithOwners(tx, api.conversationId)) return true
-            await recordStarted(tx, started)
+            await recordStarted(tx, started, server)
             await host.emit(tx, BackgroundStarted, started)
             return false
           }, context)

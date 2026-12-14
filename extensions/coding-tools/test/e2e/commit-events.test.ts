@@ -46,6 +46,7 @@ async function bash(command: string, dir = cwd) {
     notice: () => {},
     skills: () => [],
     onOpen: () => {},
+    resource: (_key, create) => create(),
     react: () => {},
     emit: async (_tx, event, data) => {
       expect(event).toBe(Committed)

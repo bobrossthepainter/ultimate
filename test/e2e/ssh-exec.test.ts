@@ -202,6 +202,7 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
       7 as never,
       target.root,
       `echo ready; exec -a ${marker} sleep 304`,
+      'owner',
     )
     expect(started.log.startsWith(join(target.root, 'work', 'background', '7') + '/')).toBe(true)
     await until(async () => (await readFile(started.log, 'utf8')) === 'ready\n' && running(marker))
@@ -218,6 +219,7 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
         7 as never,
         target.root,
         'true',
+        'owner',
       ),
     ).rejects.toThrow('ULTIMATE_WORK_HOME')
   })

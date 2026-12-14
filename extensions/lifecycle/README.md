@@ -20,8 +20,9 @@ with `"extensions": { "enable": ["lifecycle"] }`.
 ```
 
 - `now`: this machine's clock (ms), so the caller can correct for skew. Every time is on it.
-- `active`: Pi's `harness.wake().active`: some task runs or can run now, background ones (dream passes, deliveries,
-  summaries) included.
+- `active`: a task runs or can run now (`harness.wake().active`, including `test` runs, deliveries and summaries),
+  or a finite background Bash job is running. `bash` with `background: true` keeps the instance active until the
+  job ends, with no age limit. Add `server: true` for dev servers and watchers that may stop on idle suspension.
 - `busy`: conversations with non-background work, as the sidebar shows them; a running landing counts.
 - `inputAt`: the user's latest input in any conversation, from the newest `user.input` event; absent before the first.
 - `wakes`: Pi's earliest sleeping task (`harness.wake().at`: a retry backoff, a schedule's sleep), plus what automations
@@ -29,5 +30,5 @@ with `"extensions": { "enable": ["lifecycle"] }`.
 - `nextWake`: the earliest of `wakes`.
 
 The instance may stop when nothing is `active` or `busy`; it must run again at `nextWake` or on the next
-request. Stopping loses nothing: durable work resumes when it starts again. Without the automations extension, `wakes`
-holds only Pi's sleeps.
+request. Durable work resumes on restart. Background Bash commands do not: the agent gets a notice to rerun an
+interrupted command if still needed. Without the automations extension, `wakes` holds only Pi's sleeps.

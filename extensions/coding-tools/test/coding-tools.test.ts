@@ -25,6 +25,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 const inertHost = {
   ...apis(),
+  resource: <T>(_key: string, create: () => T) => create(),
   home: '',
   workHome: '',
   userHome: '/home/someone',
