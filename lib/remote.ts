@@ -232,8 +232,8 @@ export async function postAction(
   })()
   if (response.status === 403)
     throw new Error(
-      `${target.label} refused the call (403): your tailnet login is not in its tailscale.allow`,
+      `${target.label} refused the call (403): check the proxy origin and access rules or tailscale.allow`,
     )
-  if (!response.ok) throw new Error(`${target.label}: ${body.error ?? response.status}`)
+  if (!response.ok) throw new Error(`${target.label}: ${body.error || `HTTP ${response.status}`}`)
   return body.result
 }

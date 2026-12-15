@@ -12,6 +12,9 @@ one subdomain per project to that project's supervisor, which stays on loopback.
 **There is no login.** `--proxy-origin` admits everything Caddy forwards, and Ultimate runs shell commands. Only
 publish these names in LAN or VPN DNS, never in public DNS, and keep ports 80/443 closed to the internet.
 
+For a [Mac satellite over reverse SSH](mac-satellite.md), restrict every Caddy site to trusted devices before
+publishing the tunnel. Configure explicit `remotes` in both directions.
+
 ## Each project
 
 Start every project on a fixed port with its subdomain as the proxy origin:
@@ -58,9 +61,9 @@ Point `*.ultimate.example.com` at this machine's LAN address in your local DNS (
 ## Other Ultimates
 
 With cloud backups on, each backup registers this project's address: the tailnet URL when the `tailscale` extension
-publishes one, else the HTTPS proxy origin. `tools.tell` and codemode's `{ project }` on other machines then find
-it through the register. A machine that does not back up (a satellite) is named in `remotes` in the other machines'
-user settings:
+publishes one, else the HTTPS proxy origin. For cross-project messages and codemode's
+`{ project }` reads through a reverse proxy, name each instance in `remotes` in the other machines' user settings,
+even when it backs up:
 
 ```json
 { "remotes": { "lab": { "my-app": "https://my-app.ultimate.example.com" } } }

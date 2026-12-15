@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { access, chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { constants, existsSync } from 'node:fs'
 import { request } from 'node:http'
+import { isIP } from 'node:net'
 import { basename, isAbsolute, join } from 'node:path'
 import { defineExtension } from '@earendil-works/pi-durable'
 import { acquireLock, alive } from '../../lib/lock.ts'
@@ -29,7 +30,11 @@ import {
 import type { Config, Overview, Project, Status } from './refs.ts'
 
 export const TOKEN = 'CADDY_DNS_API_TOKEN'
-type Settings = Partial<Config> & { serve?: Record<string, { port: number }> }
+type Settings = Partial<Config> & {
+  serve?: Record<string, { port: number }>
+  routes?: Record<string, { port: number; loopbackPort: number }>
+  allow?: string[]
+}
 type Route = { root: string; target: string; owner: string; published?: true }
 type Registry = { routes: Record<string, Route>; token?: string }
 
@@ -81,15 +86,45 @@ const originOf = (port: number, config: Config) =>
 const globals = (files: Paths) =>
   [`\tadmin "unix/${files.socket}|0600"`, '\tpersist_config off'].join('\n')
 
-export function caddyfile(config: Config, routes: Record<string, Route>, files: Paths) {
+function permanent(settings: Settings) {
+  const { routes, allow } = settings
+  if (routes !== undefined && (!routes || typeof routes !== 'object' || Array.isArray(routes)))
+    throw new Error('Set caddy.routes to a map of names to { port, loopbackPort }')
+  const targets = new Map<number, string>()
+  for (const [name, route] of Object.entries(routes ?? {})) {
+    if (!PORT(route?.port) || !PORT(route.loopbackPort))
+      throw new Error(
+        `Set port and loopbackPort for caddy.routes.${name} to numbers from 1 to 65535`,
+      )
+    if (
+      targets.has(route.port) ||
+      Object.values(settings.serve ?? {}).some((s) => s.port === route.port)
+    )
+      throw new Error(`Port ${route.port} is reserved twice; change caddy.routes.${name}.port`)
+    targets.set(route.port, `127.0.0.1:${route.loopbackPort}`)
+  }
+  if (
+    (targets.size || allow !== undefined) &&
+    (!Array.isArray(allow) ||
+      !allow.length ||
+      allow.some((ip) => typeof ip !== 'string' || !isIP(ip) || ip.includes('%')))
+  )
+    throw new Error(
+      'Set caddy.allow to a nonempty list of trusted IP addresses for all Caddy sites',
+    )
+  return targets
+}
+
+function caddyfile(config: Config, targets: Map<number, string>, files: Paths, allow?: string[]) {
   const tls = config.dns
     ? `\ttls {\n\t\tdns ${config.dns} {env.${TOKEN}}\n\t\tresolvers 1.1.1.1 8.8.8.8\n\t}`
     : `\ttls "${config.cert}" "${config.key}"`
-  const sites = Object.keys(routes)
-    .toSorted((a, b) => Number(a) - Number(b))
+  const guard = allow ? `\t@denied not remote_ip ${allow.join(' ')}\n\trespond @denied 403\n` : ''
+  const sites = [...targets]
+    .toSorted(([a], [b]) => a - b)
     .map(
-      (port) =>
-        `${config.domain}:${port} {\n${tls}\n\treverse_proxy ${new URL(routes[port].target).host}\n}\n`,
+      ([port, target]) =>
+        `${config.domain}:${port} {\n${tls}\n${guard}\treverse_proxy ${target}\n}\n`,
     )
   return `{
 ${globals(files)}
@@ -170,7 +205,7 @@ const holds = (port: string, route: Route, settings: Settings) =>
 async function withRegistry<T>(
   files: Paths,
   userHome: string,
-  use: (registry: Registry) => Promise<T>,
+  use: (registry: Registry, settings: Settings) => Promise<T>,
 ) {
   await mkdir(files.dir, { recursive: true, mode: 0o700 })
   const lock = await acquireLock(`${files.registry}.lock`, { pid: process.pid }, 120000)
@@ -179,7 +214,7 @@ async function withRegistry<T>(
     const settings = await settingsOf(userHome)
     for (const [port, route] of Object.entries(registry.routes))
       if (!holds(port, route, settings)) delete registry.routes[port]
-    const result = await use(registry)
+    const result = await use(registry, settings)
     await writeJson(files.registry, registry, { mode: 0o600 })
     return result
   } finally {
@@ -187,15 +222,26 @@ async function withRegistry<T>(
   }
 }
 
-async function apply(files: Paths, config: Config, registry: Registry, token: string | undefined) {
-  const text = caddyfile(config, registry.routes, files)
+async function apply(
+  files: Paths,
+  settings: Settings,
+  registry: Registry,
+  token: string | undefined,
+) {
+  const targets = permanent(settings)
+  for (const [port, route] of Object.entries(registry.routes)) {
+    if (targets.has(Number(port)))
+      throw new Error(`Port ${port} is reserved by caddy.routes; choose another port`)
+    targets.set(Number(port), new URL(route.target).host)
+  }
+  const text = caddyfile(configOf(settings), targets, files, settings.allow)
   await writeFile(files.caddyfile, text)
   const live = await running(files)
   const hash = digest(token) ?? 'none'
   const stale = live && registry.token !== hash
   if (stale) await stop(files)
   if (!live || stale) {
-    if (!Object.keys(registry.routes).length) return
+    if (!targets.size) return
     await start(files, token)
     registry.token = hash
   }
@@ -372,7 +418,9 @@ export const actions: Record<string, ExtensionAction> = {
       domain,
       port,
       ...(dns ? { dns } : { cert: cert as string, key: key as string }),
-      ...(previous.serve && { serve: previous.serve }),
+      serve: previous.serve,
+      routes: previous.routes,
+      allow: previous.allow,
     }))
     return configOf(await settingsOf(host.userHome))
   }),
@@ -387,6 +435,7 @@ export const actions: Record<string, ExtensionAction> = {
       if (on) {
         const taken = new Set([
           ...published,
+          ...permanent(previous).keys(),
           ...Object.entries(serve).flatMap(([other, entry]) =>
             other === root ? [] : [entry.port],
           ),
@@ -446,8 +495,8 @@ export const actions: Record<string, ExtensionAction> = {
     const temporary = `${files.binary}.${process.pid}.tmp`
     await writeFile(temporary, new Uint8Array(await response.arrayBuffer()))
     await chmod(temporary, 0o755)
-    await withRegistry(files, host.userHome, async (registry) => {
-      const current = configOf(await settingsOf(host.userHome))
+    await withRegistry(files, host.userHome, async (registry, latest) => {
+      const current = configOf(latest)
       if (current.dns !== dns) {
         await rm(temporary, { force: true })
         throw new Error('The DNS provider changed during the download; install again.')
@@ -459,7 +508,7 @@ export const actions: Record<string, ExtensionAction> = {
         await rm(temporary, { force: true })
         throw error
       })
-      if (live && current.domain && (!dns || token)) await apply(files, current, registry, token)
+      if (live && current.domain && (!dns || token)) await apply(files, latest, registry, token)
     })
     const version = (await probe(files))?.version ?? 'unknown'
     await retries.get(host)?.()
@@ -488,9 +537,9 @@ export default function caddy(host: ExtensionHost) {
     if (!routed) return
     const name = routed
     routed = undefined
-    await withRegistry(files, host.userHome, async (registry) => {
+    await withRegistry(files, host.userHome, async (registry, latest) => {
       if (registry.routes[name]?.owner === owner) delete registry.routes[name]
-      if (config.domain && (await running(files))) await apply(files, config, registry, token)
+      if (config.domain && (await running(files))) await apply(files, latest, registry, token)
     })
   }
   async function run() {
@@ -502,10 +551,11 @@ export default function caddy(host: ExtensionHost) {
       const entry = settings.serve?.[host.projectRoot]
       if (!entry) {
         await unroute(config, token)
-        return set({ state: 'off' })
+        if (temporary || !config.domain || (!settings.routes && !(await running(files))))
+          return set({ state: 'off' })
       }
       if (temporary) return set({ state: 'off', hint: 'Previews are not served by Caddy.' })
-      if (process.env.ULTIMATE_HOST === '0.0.0.0')
+      if (entry && process.env.ULTIMATE_HOST === '0.0.0.0')
         return set({
           state: 'not-loopback',
           hint: 'This Ultimate listens on every interface (--host 0.0.0.0); Caddy serves only loopback ones.',
@@ -521,6 +571,12 @@ export default function caddy(host: ExtensionHost) {
           state: 'missing-module',
           hint: `This Caddy lacks caddy-dns/${config.dns}; install it again in Hosting.`,
         })
+      if (!entry) {
+        await withRegistry(files, host.userHome, (registry, latest) =>
+          apply(files, latest, registry, token),
+        )
+        return set({ state: 'off' })
+      }
       if (!PORT(entry.port)) {
         await unroute(config, token)
         return set({ state: 'off', hint: 'Tick this project again in Hosting to give it a port.' })
@@ -529,13 +585,13 @@ export default function caddy(host: ExtensionHost) {
       const port = String(entry.port)
       const url = originOf(entry.port, config)
       const target = host.system().process.url
-      await withRegistry(files, host.userHome, async (registry) => {
+      await withRegistry(files, host.userHome, async (registry, latest) => {
         const holder = registry.routes[port]
         if (holder && holder.root !== host.projectRoot)
           throw new Error(`Port ${port} is served for ${holder.root}`)
         if (routed && routed !== port) delete registry.routes[routed]
         registry.routes[port] = { root: host.projectRoot, target, owner }
-        await apply(files, config, registry, token)
+        await apply(files, latest, registry, token)
         routed = port
       })
       remove?.()
@@ -573,13 +629,13 @@ export default function caddy(host: ExtensionHost) {
     host.onClose(async () => {
       const config = configOf(await settingsOf(host.userHome))
       const token = config.dns ? await readSecret(host.userHome, TOKEN) : undefined
-      await withRegistry(files, host.userHome, async (registry) => {
+      await withRegistry(files, host.userHome, async (registry, latest) => {
         const mine = Object.keys(registry.routes).filter(
           (key) => registry.routes[key].published && ours(registry.routes[key]),
         )
         if (!mine.length) return
         for (const key of mine) delete registry.routes[key]
-        if (config.domain && (await running(files))) await apply(files, config, registry, token)
+        if (config.domain && (await running(files))) await apply(files, latest, registry, token)
       })
     })
     return true
@@ -639,12 +695,12 @@ export async function publishRoute(
     const serve = (await settingsOf(userHome)).serve ?? {}
     const reserved = Object.entries(serve).find(([, entry]) => entry.port === port)
     if (reserved) throw new Error(`Port ${port} is served for ${reserved[0]}`)
-    await withRegistry(files, userHome, async (registry) => {
+    await withRegistry(files, userHome, async (registry, latest) => {
       const holder = registry.routes[key]
       if (holder && !(holder.published && ownedBy(holder, pid)))
         throw new Error(`Port ${port} is served for ${holder.root}`)
       registry.routes[key] = { root, target, owner, published: true }
-      await apply(files, config, registry, token)
+      await apply(files, latest, registry, token)
     })
   })
   return originOf(port, config)
@@ -654,11 +710,11 @@ export async function unpublishRoute(userHome: string, pid: number, port: number
   const files = paths(userHome)
   const config = configOf(await settingsOf(userHome))
   const token = config.dns ? await readSecret(userHome, TOKEN) : undefined
-  await withRegistry(files, userHome, async (registry) => {
+  await withRegistry(files, userHome, async (registry, latest) => {
     const route = registry.routes[String(port)]
     if (route && !(route.published && ownedBy(route, pid))) return
     delete registry.routes[String(port)]
-    if (config.domain && (await running(files))) await apply(files, config, registry, token)
+    if (config.domain && (await running(files))) await apply(files, latest, registry, token)
   })
 }
 

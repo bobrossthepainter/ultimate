@@ -18,7 +18,7 @@ afterEach(async () => {
 })
 
 /** A user home with a stub Caddy binary, a fake admin socket recording each loaded config, and the DNS-01 setup. */
-async function fixture() {
+async function fixture(settings: Record<string, unknown> = {}) {
   // Directly under /tmp: a Unix socket path is limited to 107 bytes, which a nested test temp dir can exceed.
   const home = await temp('caddy-', '/tmp')
   const dir = join(home, '.ultimate/caddy')
@@ -55,6 +55,7 @@ else process.exit(1);
         domain: 'ultimate.example.com',
         dns: 'cloudflare',
         serve: { '/project/a': { port: 9443 } },
+        ...settings,
       },
     }),
   )
@@ -217,4 +218,34 @@ it('refuses a port another live project holds', async () => {
     hint: 'Port 9443 is served for /project/a',
   })
   expect(other.access.origins()).toEqual([])
+})
+
+it('keeps configured loopback routes after shutdown and limits every site to the trusted peers', async () => {
+  const { home, loads } = await fixture({
+    routes: { laptop: { port: 9444, loopbackPort: 19520 } },
+    allow: ['127.0.0.1', '::1', '192.0.2.10'],
+  })
+  const server = await instance(home)
+  const ctx = { host: server.host } as Parameters<typeof actions.configure>[1]
+  await actions.configure({ domain: 'ultimate.example.com', dns: 'cloudflare' }, ctx)
+  await expect(server.service.publish(9444, 'http://127.0.0.1:19432')).rejects.toThrow('9444')
+  await server.service.publish(9490, 'http://127.0.0.1:19432')
+  const guard = '@denied not remote_ip 127.0.0.1 ::1 192.0.2.10\n\trespond @denied 403'
+  expect(loads.at(-1)?.split(guard)).toHaveLength(4)
+  expect(server.access.origins()).toEqual(['https://ultimate.example.com:9443'])
+  await server.close()
+  expect(loads.at(-1)).toContain('ultimate.example.com:9444 {')
+  expect(loads.at(-1)).toContain(`${guard}\n\treverse_proxy 127.0.0.1:19520`)
+  expect(loads.at(-1)).not.toContain(':9490 {')
+  expect(loads.at(-1)).not.toContain(':9443 {')
+})
+
+it('refuses to publish a permanent route without an allowlist', async () => {
+  const { home, loads } = await fixture({ routes: { laptop: { port: 9520, loopbackPort: 19520 } } })
+  const server = await instance(home)
+  expect(server.status()).toMatchObject({
+    state: 'error',
+    hint: expect.stringContaining('caddy.allow'),
+  })
+  expect(loads).toEqual([])
 })

@@ -463,3 +463,11 @@ so branches adding divergences in parallel do not edit the same lines.
 - Why: Link instances at independent HTTPS origins and show their waiting and working indicators without
   waking them through machine discovery, status actions or other consumers of `remotes`.
 - Upstream: candidate
+
+### Permanent loopback routes for satellites
+
+- Touches: `extensions/caddy/`, `test/caddy.test.ts`, `extensions/projects/`, `lib/remote.ts`, `.ultimate/lan-https.md`,
+  `.ultimate/mac-satellite.md`
+- Why: Reserve HTTPS ports for reverse tunnels across restarts, require trusted peer IPs on all sites when doing so,
+  show configured remotes when discovery has no tailnet ports, and report proxy failures without assuming Tailscale.
+- Upstream: local-only for Caddy; the remote fallback and errors are candidates

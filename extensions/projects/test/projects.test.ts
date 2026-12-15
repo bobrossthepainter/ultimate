@@ -209,40 +209,48 @@ it('adds each machine in remotes with its own running projects, and lists one th
   }
 })
 
-it('lists the remotes entries of a machine without the projects list, with each entry’s own status', async () => {
-  const older = createServer((request, response) => {
-    response.setHeader('Content-Type', 'application/json')
-    const listing = request.url?.endsWith('/projects/actions/list')
-    response.statusCode = listing ? 404 : 200
-    response.end(
-      JSON.stringify(
-        listing ? { error: 'Unknown extension action' } : { result: { busy: 1, waiting: 2 } },
-      ),
+it.each(['old-box', 'proxy'])(
+  'lists configured remotes with their own status when %s offers no tailnet projects',
+  async (machine) => {
+    const other = createServer((request, response) => {
+      response.setHeader('Content-Type', 'application/json')
+      if (request.url?.endsWith('/projects/actions/list')) {
+        if (machine === 'old-box') {
+          response.statusCode = 404
+          response.end(JSON.stringify({ error: 'Unknown extension action' }))
+        } else {
+          response.end(
+            JSON.stringify({
+              result: [{ name: 'bot', current: true, url: 'http://127.0.0.1:4747' }],
+            }),
+          )
+        }
+      } else response.end(JSON.stringify({ result: { busy: 1, waiting: 2 } }))
+    })
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done))
+    const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}`
+    const userHome = await temp('ultimate-projects-')
+    await mkdir(join(userHome, '.ultimate'))
+    await writeFile(
+      join(userHome, '.ultimate/settings.json'),
+      JSON.stringify({ remotes: { [machine]: { bot: `${url}/` } } }),
     )
-  })
-  await new Promise<void>((done) => older.listen(0, '127.0.0.1', done))
-  const url = `http://127.0.0.1:${(older.address() as AddressInfo).port}`
-  const userHome = await temp('ultimate-projects-')
-  await mkdir(join(userHome, '.ultimate'))
-  await writeFile(
-    join(userHome, '.ultimate/settings.json'),
-    JSON.stringify({ remotes: { 'old-box': { bot: `${url}/` } } }),
-  )
-  const host = createTestExtensionHost({
-    userHome,
-    projects: async () => [],
-    system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
-    invoke: async () => ({ busy: 0, waiting: 0 }),
-    want: () => undefined,
-  })
-  try {
-    expect(await list(host, new AbortController().signal)).toEqual([
-      { name: 'bot', url, current: false, machine: 'old-box', busy: 1, waiting: 2 },
-    ])
-  } finally {
-    older.close()
-  }
-})
+    const host = createTestExtensionHost({
+      userHome,
+      projects: async () => [],
+      system: () => ({ process: { url: 'http://127.0.0.1:4747' } }),
+      invoke: async () => ({ busy: 0, waiting: 0 }),
+      want: () => undefined,
+    })
+    try {
+      expect(await list(host, new AbortController().signal)).toEqual([
+        { name: 'bot', url, current: false, machine, busy: 1, waiting: 2 },
+      ])
+    } finally {
+      other.close()
+    }
+  },
+)
 
 it('reads each direct link only through its own summary, never through discovery, redirects or usage', async ({
   onTestFinished,

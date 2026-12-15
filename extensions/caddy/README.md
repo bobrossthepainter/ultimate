@@ -47,6 +47,27 @@ while `dns` is set. Caddy reads it as `{env.CADDY_DNS_API_TOKEN}` from its own e
 Caddyfile nor Caddy's loaded config holds it, and Caddy saves no config (`persist_config off`). A changed token
 restarts Caddy with the new one at the next apply (a settings change, a server start, or **Apply again**).
 
+## Permanent loopback routes and trusted clients
+
+For a service such as a [Mac satellite over reverse SSH](../../.ultimate/mac-satellite.md), add these fields to
+`caddy` in **user settings**. Replace the example addresses with the actual client IPs, including this host's
+address for its own domain. Keep a local shell for recovery and verify `allow` before adding `routes`.
+
+```json
+{
+  "allow": ["127.0.0.1", "::1", "192.0.2.10", "192.0.2.11"],
+  "routes": { "laptop": { "port": 9520, "loopbackPort": 19520 } }
+}
+```
+
+- `allow` limits **all sites** (projects, permanent routes, previews and reviews) to those direct peer IPs via
+  Caddy's `remote_ip`; others receive 403. Use individual IPv4 or IPv6 addresses, not networks or hostnames.
+  This is not a login. Leave it unset only for an already trusted network without permanent routes.
+- `routes` requires a nonempty `allow`. Each named entry reserves its own HTTPS `port` and proxies to
+  `127.0.0.1:<loopbackPort>`. It lives in settings, not the pid registry. A normal Ultimate applies it even when
+  unticked. It stays after Ultimate closes; after a reboot, start an Ultimate to restore it. Remove the entry
+  and verify it is gone before reusing its target port. A rejected change can leave the last loaded sites active.
+
 ## How a tick takes effect
 
 The extension reloads on every settings change, in every running Ultimate. Each server applies only its own

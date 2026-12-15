@@ -258,7 +258,7 @@ async function readMachine({ machine, entries }: Machine) {
       return answer.flatMap(onMachine(machine, new URL(entry.url)))
     }),
   ).catch(meansNone)
-  if (listed) return listed
+  if (listed?.length) return listed
   const counts = await Promise.all(
     entries.map((entry) =>
       timedRemoteStats(machine, entry.url, AbortSignal.timeout(MACHINE_READ_TIMEOUT_MS)),
