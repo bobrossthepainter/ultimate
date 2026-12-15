@@ -160,7 +160,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Chromium sandbox hint
 
 - Touches: `extensions/browser/server.ts` (`sandboxHint`), `extensions/browser/README.md`,
-  `extensions/browser/test/browser-binary.test.ts`
+  `extensions/browser/test/browser-binary.test.ts`. With upstream's 2026.12.1 video recording, `sandboxHint` still
+  handles launch failures before Playwright creates the recording context on the host
 - Why: A launch that fails with "No usable sandbox" names `ULTIMATE_CHROMIUM_SANDBOX=0` and that it leaves the
   container as the only boundary. Upstream added its own hint for "Chromium sandboxing failed" (Ubuntu AppArmor) in the
   2026-12-09 merge; `sandboxHint` matches both texts and carries upstream's wording beside the container boundary
@@ -268,7 +269,9 @@ so branches adding divergences in parallel do not edit the same lines.
   after upstream's cut
   Upstream brought back a smaller keep-warm in the 2026-12-13 merge (0dc0655c, cb988656: @ultimate only, Claude Code
   hour-long caches, a `keep-warm.renew` task and a `keep-warm.ping` Activity event). The fork kept its own
-  extension and added the same `PingEvent` to `refs.ts`, emitted after each ping, so upstream's Activity rows work
+  extension and added the same `PingEvent` to `refs.ts`, emitted after each ping, so upstream's Activity rows work.
+  The 2026.12.1 merge keeps the coordinator's `cache` default and the subagents' `cache` field alongside upstream's
+  tester instructions and start cards
 - Follow-up: keep `extensions/keep-warm/` identical to the PR branch `give-back/cache-warming`: a fix goes into the
   PR branch first, then here. If upstream merges #410, the divergence ends. If upstream changes keep-warm
   meanwhile, resolve towards #410 and update the PR. Its screenshots live on the fork's `pr-assets/keep-warm`
@@ -425,7 +428,9 @@ so branches adding divergences in parallel do not edit the same lines.
   point in `web/src/sdk/types.ts` (exported from `hooks.ts` and `solid.ts`) rendered by `web/src/app/composer.solid.tsx`,
   and a `defaultPrevented` guard in `web/src/app/prompt-box.solid.tsx`. Since the 2026-12-11 merge side chat is gone;
   upstream's threads switch with a Tab shortcut that ui-sdk's shortcuts skip once the menu prevented the key, and
-  `#` lists @ultimate plus in-flight branches without the roots filter (v2 has no roots; threads are `Unlisted`)
+  `#` lists @ultimate plus in-flight branches without the roots filter (v2 has no roots; threads are `Unlisted`).
+  Upstream's 2026.12.1 SDK no longer streams the root before selection; `ComposerCompletion` stays exported from
+  both SDK entry points
 - Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer;
   other extensions add triggers or items through `CompletionTriggers`
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
@@ -438,7 +443,8 @@ so branches adding divergences in parallel do not edit the same lines.
   its test, README; listening while the agent works and optional headphone interruptions use the same contracts),
   and `web/src/sdk/client.ts` with its re-exports in `hooks.ts` and `solid.ts`
   (`holdBundleSwitch`: a running loop holds the page on its web bundle, since a landing's reload ended a session
-  mid-sentence; test in `test/web/client.test.ts`). It uses dictation's `capture` and `transcribe`, and reads each answer through
+  mid-sentence; test in `test/web/client.test.ts`). The 2026.12.1 SDK drops `dismissMissingConversation`, not
+  `holdBundleSwitch`; the bundle switch itself is unchanged. It uses dictation's `capture` and `transcribe`, and reads each answer through
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
   makes reachable. `extensions/read-aloud/speech.web.ts` and its test cover resuming at the current word or
   paused audio position; `extensions/dictation/ui.solid.tsx`, which upstream deleted as unused in the 2026-12-13 merge,
@@ -479,3 +485,10 @@ so branches adding divergences in parallel do not edit the same lines.
 - Why: Reserve HTTPS ports for reverse tunnels across restarts, require trusted peer IPs on all sites when doing so,
   show configured remotes when discovery has no tailnet ports, and report proxy failures without assuming Tailscale.
 - Upstream: local-only for Caddy; the remote fallback and errors are candidates
+
+### Release-independent update fixture
+
+- Touches: `extensions/update/test/e2e/update-merge.test.ts`
+- Why: Upstream's 2026.12.1 release made the migration test start at its target version. Set both fixture versions
+  explicitly instead of assuming the checkout still ships 2026.12.0
+- Upstream: candidate

@@ -105,6 +105,7 @@ it('folds every conversation by default and follows attributed Settings and pale
     removeEventListener() {},
   }))
   harness.write.mockResolvedValue({ ok: true, rev: 1 })
+  store.show(1 as never)
   store.start()
   onTestFinished(() => store.stop())
   harness.sources.at(-1)!.open()
@@ -239,6 +240,7 @@ it('retains the live work row from streaming thought through commit and the fina
     addEventListener() {},
     removeEventListener() {},
   }))
+  store.show(1 as never)
   store.start()
   onTestFinished(() => store.stop())
   const source = harness.sources.at(-1)!
@@ -247,7 +249,7 @@ it('retains the live work row from streaming thought through commit and the fina
     'extensions/compact-transcript/web.solid.tsx': async () => ({ default: compactTranscript }),
   })
   source.send('conversations', conversations as never)
-  const stream = harness.view!()!
+  const stream = harness.view!(1)!
   const input = {
     id: 21,
     conversationId: 1,
@@ -345,6 +347,10 @@ it('retains the live work row from streaming thought through commit and the fina
   original!.click()
   flush()
   expect(page.querySelector('[data-ui="transcript-steps"] [data-entry-id="23"]')).not.toBeNull()
+  page.querySelector<HTMLButtonElement>('[aria-label="Collapse work after #21"]')!.click()
+  flush()
+  expect(header()).toBe(original)
+  expect(page.querySelector('[aria-label="Collapse work after #21"]')).toBeNull()
 })
 
 function Narration(props: { input: Accessor<WorkNarratorInput> }) {
