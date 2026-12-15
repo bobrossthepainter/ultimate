@@ -458,7 +458,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Private project secret requests
 
-- Touches: `extensions/secret-request/` only, including its `@ultimate` tool overlay.
+- Touches: `extensions/secret-request/` including its `@ultimate` tool overlay, and the fork's tool list assertion in
+  `test/ultimate.test.ts`.
 - Why: Collect project credentials in a masked conversation and Inbox card, write them to the persistent project's
   ignored dotenv file and send only a receipt to the agent. Ultimate's global keys stay in Settings.
 - Upstream: candidate (the destination check uses this fork's shared-files Exec routing)
