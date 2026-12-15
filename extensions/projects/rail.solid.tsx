@@ -86,12 +86,16 @@ function ProjectsRail() {
   const visible = usePageVisible()
   const showCount = createMemo<number>((previous) => (previous ?? 0) + Number(visible()))
   const whileVisible = (ms: number) => () => (visible() ? ms : undefined)
-  const list = useAction(ListAction, null, {
-    conversation: ROOT,
-    on: showCount,
-    onError: keepLast,
-    every: whileVisible(VISIBLE_PROJECTS_POLL_MS),
-  })
+  const list = useAction(
+    ListAction,
+    { rail: true },
+    {
+      conversation: ROOT,
+      on: showCount,
+      onError: keepLast,
+      every: whileVisible(VISIBLE_PROJECTS_POLL_MS),
+    },
+  )
   const shared = useAction(
     PinAction,
     {},

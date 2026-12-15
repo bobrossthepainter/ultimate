@@ -62,7 +62,7 @@ export function Picker() {
 }
 
 function Projects(props: { close: () => void }) {
-  const list = useAction(ListAction, null, { conversation: ROOT, onError: keepLast })
+  const list = useAction(ListAction, { rail: true }, { conversation: ROOT, onError: keepLast })
   const [query, setQuery] = createSignal('')
   const [highlight, setHighlight] = createSignal<string | null>()
   const projects = () => list.data() ?? []
@@ -325,11 +325,15 @@ export function PhoneButton() {
 function PhoneProjects() {
   const [, setShown] = useDialog(pickerDialog)
   const visible = usePageVisible()
-  const list = useAction(ListAction, null, {
-    conversation: ROOT,
-    onError: keepLast,
-    every: () => (visible() ? PHONE_POLL_MS : undefined),
-  })
+  const list = useAction(
+    ListAction,
+    { rail: true },
+    {
+      conversation: ROOT,
+      onError: keepLast,
+      every: () => (visible() ? PHONE_POLL_MS : undefined),
+    },
+  )
   const keepOpen = useKeepOpen()
   const projects = () => list.data() ?? []
   const waiting = () => projects().some((project) => (project.waiting ?? 0) > 0)

@@ -214,7 +214,7 @@ export function RowMenu(props: { project: RunningProject }) {
 
 function LocalRowMenu(props: { project: RunningProject }) {
   const restart = useRestart()
-  const list = useAction(ListAction, null, { conversation: ROOT, onError: keepLast })
+  const list = useAction(ListAction, { rail: true }, { conversation: ROOT, onError: keepLast })
   const stopped = useAction(StoppedAction, null, { conversation: ROOT, onError: keepLast })
   const [busy, setBusy] = createSignal<Pending>()
   const [error, setError] = createSignal<string>()

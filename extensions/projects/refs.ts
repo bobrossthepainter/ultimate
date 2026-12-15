@@ -3,12 +3,12 @@ import { actionRef } from '../../shared/extension-api.ts'
 
 /**
  * One running instance: its project's name, its URL, and its live state when it answered. On this machine the URL is
- * loopback; on another machine (`machine`) it is that instance's tailnet address.
+ * loopback; on another machine (`machine`) it is that instance's tailnet address or configured direct origin.
  */
 export type RunningProject = {
   name: string
   url: string
-  /** The machine it runs on, as `remotes` in user settings names it; absent on this machine. */
+  /** The machine it runs on, as `remotes` names it, or a direct link’s display group; absent on this machine. */
   machine?: string
   /** Its machine did not answer: listed from `remotes`, without live state. */
   offline?: boolean
@@ -39,9 +39,10 @@ export type RunningProject = {
 
 /**
  * No arguments → every running instance on this machine, this one included, in project order, then those of each
- * machine in `remotes`, in its order. `{ local: true }` → this machine's only: what another machine asks.
+ * machine in `remotes`, in its order. `{ rail: true }` adds direct links for the rail and picker.
+ * `{ local: true }` → this machine's only: what another machine asks.
  */
-export const ListAction = actionRef<{ local?: boolean } | null, RunningProject[]>(
+export const ListAction = actionRef<{ local?: boolean; rail?: boolean } | null, RunningProject[]>(
   'projects',
   'list',
 )

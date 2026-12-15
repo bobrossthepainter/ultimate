@@ -455,3 +455,11 @@ so branches adding divergences in parallel do not edit the same lines.
   except explicit servers. Distinguish host launches even when a container reuses the PID so stale groups cannot
   keep an instance awake after restart.
 - Upstream: candidate
+
+### Direct links in the projects rail
+
+- Touches: `extensions/projects/` (user settings, cached summary reads, rail and picker, tests and docs),
+  `extensions/launcher/rail.solid.tsx` (refetch the same rail list after stopping a project)
+- Why: Link instances at independent HTTPS origins and show their waiting and working indicators without
+  waking them through machine discovery, status actions or other consumers of `remotes`.
+- Upstream: candidate

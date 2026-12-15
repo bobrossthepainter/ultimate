@@ -2,8 +2,9 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { machineHostname } from '../../../lib/machine.ts'
+import { reachable, remoteMachines } from '../../../lib/remote.ts'
 import { list } from '../server.ts'
 import { temp, createTestExtensionHost } from '../../../test/helpers.ts'
 
@@ -198,7 +199,7 @@ it('adds each machine in remotes with its own running projects, and lists one th
       { name: 'game', url: 'http://127.0.0.1:9', current: false, machine: 'tower', offline: true },
     ])
     expect(asked).toEqual([['/api/extensions/projects/actions/list', { args: { local: true } }]])
-    expect(await list(host, signal, true)).toEqual([
+    expect(await list(host, signal, { local: true })).toEqual([
       { name: 'here', url: 'http://127.0.0.1:4747', current: true, busy: 0, waiting: 0 },
     ])
   } finally {
@@ -241,4 +242,81 @@ it('lists the remotes entries of a machine without the projects list, with each 
   } finally {
     older.close()
   }
+})
+
+it('reads each direct link only through its own summary, never through discovery, redirects or usage', async ({
+  onTestFinished,
+}) => {
+  const answers = new Map([
+    ['pending', Response.json({ waiting: 1 })],
+    ['active', Response.json({ busy: 1 })],
+    ['empty', Response.json({})],
+    ['invalid', Response.json({ waiting: 1, busy: -1 })],
+    ['extra', Response.json({ busy: 1, extensions: [] })],
+    ['redirect', Response.redirect('https://redirect.example/wake')],
+    ['unavailable', Response.json({ busy: 1 }, { status: 503 })],
+    ['failed', undefined],
+  ])
+  const direct = [...answers.keys()].map((name) => ({
+    name,
+    group: 'hosted',
+    origin: `https://${name}.example`,
+  }))
+  const requests: Request[] = []
+  const stub = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const request = new Request(input, init)
+    requests.push(request)
+    const response = answers.get(new URL(request.url).hostname.split('.')[0])
+    if (!response) throw new Error('offline')
+    return response
+  })
+  onTestFinished(() => stub.mockRestore())
+  const userHome = await temp('ultimate-projects-')
+  await mkdir(join(userHome, '.ultimate'))
+  await writeFile(
+    join(userHome, '.ultimate/settings.json'),
+    JSON.stringify({ projects: { direct } }),
+  )
+  const host = createTestExtensionHost({
+    userHome,
+    projects: async () => [],
+    want: () => undefined,
+  })
+  const signal = new AbortController().signal
+  expect(await remoteMachines(host)).toEqual(new Map())
+  expect((await reachable(host)).spokes).toEqual([])
+  expect(await list(host, signal)).toEqual([])
+  expect(await list(host, signal, { local: true, rail: true })).toEqual([])
+  expect(requests).toEqual([])
+
+  const rows = direct.map(({ name, group, origin }) => ({
+    name,
+    machine: group,
+    url: origin,
+    current: false,
+  }))
+  const result = await list(host, signal, { rail: true })
+  expect(result).toStrictEqual([
+    { ...rows[0], waiting: 1 },
+    { ...rows[1], busy: 1 },
+    ...rows.slice(2),
+  ])
+  expect(await list(host, signal, { rail: true })).toEqual(result)
+  expect(
+    requests.map(({ method, url, headers, body, redirect }) => ({
+      method,
+      url,
+      headers: Object.fromEntries(headers),
+      body,
+      redirect,
+    })),
+  ).toEqual(
+    direct.map(({ origin }) => ({
+      method: 'GET',
+      url: `${origin}/_ultimate/rail`,
+      headers: { origin },
+      body: null,
+      redirect: 'error',
+    })),
+  )
 })

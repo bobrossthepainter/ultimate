@@ -13,10 +13,40 @@ A project switcher at the window's left edge and in ⌘K: every Ultimate running
 - **Picker:** ⌘K → "Go to project…" lists the same projects grouped by machine; type to filter by name or machine. Enter opens one in this tab, ⌘/Ctrl+Enter or ⌘/Ctrl-click in a new tab. Each entry shows the same stats under its name, problems on a second, amber line: the phone's way to see them. On a phone, which has no rail, a button in the title bar opens it, with an amber dot while a project waits on you; it reads the list every 30 s while the page is shown.
 - **Another rail wins:** when any other enabled extension fills `shell.rail` (a fleet switcher of your own, say), this one renders nothing and stops polling, so the window never shows two rails.
 
+## Direct links
+
+For instances with their own HTTPS origins, add `projects.direct` to **user** settings (`~/.ultimate/settings.json`):
+
+```json
+{
+  "projects": {
+    "direct": [
+      { "group": "hosted", "name": "my-app", "origin": "https://app.example.org" },
+      { "group": "hosted", "name": "docs", "origin": "https://docs.example.org" }
+    ]
+  }
+}
+```
+
+`group` is a display label. Give each project a distinct origin (no credentials, path, query or fragment).
+These links appear only in the rail and its picker. They don't register `remotes`, messaging targets or Usage
+spokes. Clicking goes straight to the origin's `/?conversation=`.
+
+The server polls each origin independently, with the same cache and timing as other machines. It sends only
+`GET /_ultimate/rail` with `Origin: <origin>`, no query or body. It never follows redirects or falls back to
+project discovery or status actions. **For hosts that wake on access, install a handler for this path before
+adding the link.** It must answer without waking the instance or counting the request as activity.
+
+The optional summary is HTTP 200 with a flat JSON object. The only fields are `busy`, `waiting`, `idle`,
+`failed`, `behind` and `brokenExtensions`, each an optional non-negative integer. For example, `{"waiting":1}`
+rings the swatch amber without claiming a running count; `{"busy":1}` makes it glow. Missing counts are unknown,
+not zero. An empty object, an invalid field or shape, a non-200 response or a failed read leaves the link
+clickable without status indicators.
+
 ## Files
 
 - `server.ts`
-  - `list`, `{ local? }` → `RunningProject[]` (`refs.ts`): the other machines' projects (above) after the projects `host.projects()` finds running (their supervisor lock is held by a live process), each with its loopback URL; a branch checkout's name is `<project> #<id>`, so it shows and colours with its project. Each carries its `origin`'s GitHub `repo` (`{name, url, visibility?}`) once known: read in the background on first sight (`git`, then one `gh repo view`) and kept for the process, so a poll never waits on it. Its stats (`busy`, `idle`, `waiting`, `failed`, `behind`, `brokenExtensions`) come from its `status` action, failures since an hour ago: this instance's in process, every other's over loopback, waiting at most 1.5 s. One that does not answer in time is listed without them; another machine's rows pass on whichever of them it sent.
+  - `list`, `{ local?, rail? }` → `RunningProject[]` (`refs.ts`): the other machines' projects (above) after the projects `host.projects()` finds running (their supervisor lock is held by a live process), each with its loopback URL; a branch checkout's name is `<project> #<id>`, so it shows and colours with its project. Each carries its `origin`'s GitHub `repo` (`{name, url, visibility?}`) once known: read in the background on first sight (`git`, then one `gh repo view`) and kept for the process, so a poll never waits on it. Its stats (`busy`, `idle`, `waiting`, `failed`, `behind`, `brokenExtensions`) come from its `status` action, failures since an hour ago: this instance's in process, every other's over loopback, waiting at most 1.5 s. One that does not answer in time is listed without them; another machine's rows pass on whichever of them it sent. `{ rail: true }` also lists direct links; `{ local: true }` always returns this machine's projects only.
   - `pin`, `{ pinned? }` → `{ pinned }`: the shared pin, written first when `pinned` is given.
 - `rail.solid.tsx`: the rail and the opening bar, registered in `web.solid.tsx`.
 - `picker.solid.tsx`: the ⌘K picker and the phone button.

@@ -521,3 +521,23 @@ it('rings a tile amber while a question waits, even while it works, and glows on
   await advance(4_000)
   expect(swatch().className).not.toContain('animate-glow')
 })
+
+it('shows only the counts a direct link supplied, keeping the link when its status becomes unknown', async () => {
+  const link = { name: 'hosted', url: 'https://app.example', current: false, machine: 'remote' }
+  harness.projects = [harness.projects[0], { ...link, waiting: 1 }]
+  const container = await mount()
+  const row = () => container.querySelector<HTMLAnchorElement>('[data-project="hosted"]')!
+  const swatch = () => row().querySelector('[data-project-swatch]')!.className
+  expect(swatch()).toContain('var(--color-warning)')
+  expect(row().parentElement!.title).toBe('Hosted · :443 · 1 for you\n1 waiting')
+  harness.projects[1] = { ...link, busy: 1 }
+  await advance(4_000)
+  expect(swatch()).toContain('animate-glow')
+  expect(row().parentElement!.title).toBe('Hosted · :443 · working\n1 running')
+  harness.projects[1] = link
+  await advance(4_000)
+  expect(swatch()).not.toContain('animate-glow')
+  expect(swatch()).not.toContain('var(--color-warning)')
+  expect(row().parentElement!.title).toBe('Hosted · :443')
+  expect(row().href).toBe('https://app.example/?conversation=')
+})

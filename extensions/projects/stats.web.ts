@@ -2,14 +2,12 @@ import { plural } from '../../lib/plural.web.ts'
 import type { RunningProject } from './refs.ts'
 
 export function calmLine(project: RunningProject) {
-  if (project.busy === undefined) return undefined
-  return [
-    `${project.busy} running`,
+  const parts = [
+    project.busy !== undefined && `${project.busy} running`,
     project.idle !== undefined && `${project.idle} idle`,
     project.waiting !== undefined && `${project.waiting} waiting`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : undefined
 }
 
 export function problemLine(project: RunningProject) {
