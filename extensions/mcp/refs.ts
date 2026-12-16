@@ -10,6 +10,7 @@ export type McpServerStatus = {
   state: 'connecting' | 'connected' | 'failed'
   /** How many tools it offers, once connected. */
   tools?: number
+  oauth?: 'required' | 'again' | 'pending' | 'signed-in'
   error?: string
   /** The `${NAME}` secret its last connect could not find, until it connects again. */
   missing?: string
@@ -21,3 +22,13 @@ export type McpServerStatus = {
 export const StatusAction = actionRef<null, McpServerStatus[]>('mcp', 'status')
 /** `{ name }` → connects that server again now, and returns every server's state once it is connected or failed. */
 export const ReconnectAction = actionRef<{ name: string }, McpServerStatus[]>('mcp', 'reconnect')
+
+/** Start sign-in on an allowed HTTPS origin, or use Pi's loopback callback. Null means already refreshed. */
+export const LoginAction = actionRef<
+  { name: string; origin?: string },
+  { url: string; loopback: boolean } | null
+>('mcp', 'login')
+/** The entire browser return URL, received automatically or pasted for the named server. */
+export const FinishAction = actionRef<{ url: string; name?: string }, string>('mcp', 'finish')
+/** Forget this server's grant and client registration, then reconnect. */
+export const LogoutAction = actionRef<{ name: string }, null>('mcp', 'logout')

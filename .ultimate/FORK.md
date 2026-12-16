@@ -492,3 +492,10 @@ so branches adding divergences in parallel do not edit the same lines.
 - Why: Upstream's 2026.12.1 release made the migration test start at its target version. Set both fixture versions
   explicitly instead of assuming the checkout still ships 2026.12.0
 - Upstream: candidate
+
+### MCP OAuth sign-in
+
+- Touches: `extensions/mcp/` (server, credential store, sign-in actions, shared server row, return dialog and tests)
+- Why: Use Pi’s MCP OAuth client with automatic HTTPS return on remote browsers and loopback or paste locally,
+  without changing Ultimate’s request admission or requiring manually supplied tokens
+- Upstream: candidate

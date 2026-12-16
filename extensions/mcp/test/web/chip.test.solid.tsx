@@ -1,3 +1,4 @@
+import { settle } from '@ui-sdk/core/testing'
 import { flush } from 'solid-js'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
@@ -7,6 +8,7 @@ import type { McpServerStatus } from '../../refs.ts'
 const harness = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   requests: [] as string[],
+  returned: vi.fn<(url: string, source: string | null) => void>(),
   servers: [] as McpServerStatus[],
 }))
 vi.mock('../../../../web/src/sdk/client.ts', async () => {
@@ -20,6 +22,13 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
     const match = /^\/api\/extensions\/mcp\/actions\/(\w+)$/.exec(input as string)
     if (!match) return subscriptions.handle(input as string, init) ?? Response.json({ ok: true })
     harness.requests.push(match[1])
+    if (match[1] === 'finish') {
+      harness.returned(
+        JSON.parse(init!.body as string).args.url,
+        new Headers(init?.headers).get('x-ultimate-source'),
+      )
+      return Response.json({ result: 'calendar' })
+    }
     return Response.json({ result: harness.servers })
   }
   const { answerReadsWith } = await import('../../../../test/web/fake-source.ts')
@@ -45,6 +54,7 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 import { ROOT } from '../../../../web/src/sdk/api.ts'
 import { reads, store } from '../../../../web/src/sdk/client.ts'
 import { Chip } from '../../chip.solid.tsx'
+import { LoginReturn } from '../../login.solid.tsx'
 import { StatusAction } from '../../refs.ts'
 
 beforeEach(() => {
@@ -79,4 +89,15 @@ it('polls every 2 s while a server connects, then every minute', async ({ onTest
   expect(polls()).toBe(settled)
   await vi.advanceTimersByTimeAsync(30_100)
   expect(polls()).toBe(settled + 1)
+})
+
+it('clears the OAuth response from the address bar and finishes sign-in as the app', async () => {
+  history.replaceState(null, '', '/?mcp=oauth&state=nonce&code=returned')
+  const url = location.href
+  renderSolid(() => <LoginReturn />)
+  await settle()
+  flush()
+  expect(location.search).toBe('')
+  expect(harness.returned).toHaveBeenCalledWith(url, 'app')
+  expect(document.body.textContent).toContain('Signed in to calendar')
 })

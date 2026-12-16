@@ -15,11 +15,13 @@ import {
   useNow,
   writingAs,
 } from '@/sdk/solid'
+import { SignIn } from './login.solid.tsx'
 import { ReconnectAction, StatusAction } from './refs.ts'
 import type { McpServerStatus } from './refs.ts'
 
 const settling = (servers: McpServerStatus[] | undefined) => {
-  if (servers?.some((server) => server.state === 'connecting')) return 2_000
+  if (servers?.some((server) => server.state === 'connecting' || server.oauth === 'pending'))
+    return 2_000
   const retryAt = Math.min(...(servers ?? []).map((server) => server.retryAt ?? Infinity))
   return Math.min(60_000, Math.max(2_000, retryAt - Date.now() + 500))
 }
@@ -41,6 +43,7 @@ function Row(props: { server: McpServerStatus; refresh: () => void }) {
   const [error, setError] = createSignal<string>()
   const now = useNow(1_000, () => props.server.retryAt !== undefined)
   const retry = () => Math.max(0, Math.ceil((props.server.retryAt! - now()) / 1000))
+  const needsLogin = () => props.server.oauth && props.server.oauth !== 'signed-in'
   const connecting = () => busy() || props.server.state === 'connecting'
   const reconnect = async () => {
     setBusy(true)
@@ -64,7 +67,12 @@ function Row(props: { server: McpServerStatus; refresh: () => void }) {
   return (
     <li class="px-2 py-1.5" data-mcp-server={props.server.name} data-state={props.server.state}>
       <div class="flex items-center gap-2 text-[0.75rem]">
-        <span class={cn('size-1.5 shrink-0 rounded-full', tone[props.server.state])} />
+        <span
+          class={cn(
+            'size-1.5 shrink-0 rounded-full',
+            needsLogin() ? 'bg-warning' : tone[props.server.state],
+          )}
+        />
         <span class="min-w-0 truncate text-foreground/90">{props.server.name}</span>
         <span class="shrink-0 text-[0.6563rem] text-muted-foreground/70">
           {props.server.transport}
@@ -73,7 +81,11 @@ function Row(props: { server: McpServerStatus; refresh: () => void }) {
         <span class="ml-auto shrink-0 text-[0.6875rem] text-muted-foreground">
           {props.server.state === 'connected'
             ? `${props.server.tools} ${props.server.tools === 1 ? 'tool' : 'tools'}`
-            : props.server.state}
+            : needsLogin()
+              ? props.server.oauth === 'pending'
+                ? 'authorizing'
+                : 'login needed'
+              : props.server.state}
         </span>
         <Button
           aria-label={`Reconnect ${props.server.name}`}
@@ -96,6 +108,9 @@ function Row(props: { server: McpServerStatus; refresh: () => void }) {
             <span class="text-muted-foreground/70"> · retry in {retry()}s</span>
           </Show>
         </p>
+      </Show>
+      <Show when={props.server.oauth}>
+        <SignIn server={props.server} refresh={props.refresh} />
       </Show>
       <Show when={props.server.missing}>
         {(missing) => (
