@@ -46,6 +46,7 @@ import type { Source } from '../../lib/project-paths.ts'
 import {
   agentRoots,
   definitionAgent,
+  definitionFallback,
   deleteDefinition,
   agentDefinitions,
   hasLogin,
@@ -569,14 +570,17 @@ export default function subagents(
   const failures = () => host.want(ChildFailures)
   const residentDefinitions = async () =>
     (await agentDefinitions(host)).definitions.filter((definition) => definition.resident === true)
+  let reconciled: AgentDiscovery | undefined
   const pruneRetired = async (ctx: Context) => {
-    const { definitions, errors } = await agentDefinitions(host)
-    const kept = new Set(
-      definitions
-        .filter((definition) => definition.resident === true)
-        .map((definition) => definition.name),
-    )
-    await host.harness().commit(async (tx) => {
+    if ((await agentDefinitions(host)) === reconciled) return
+    reconciled = await host.harness().commit(async (tx) => {
+      const discovered = await agentDefinitions(host)
+      const { definitions, errors } = discovered
+      const kept = new Set(
+        definitions
+          .filter((definition) => definition.resident === true)
+          .map((definition) => definition.name),
+      )
       const marks = await tx.doc(Marks, ROOT_CONVERSATION_ID)
       for (const name of Object.keys(marks)) delete marks[name]
       for (const definition of definitions)
@@ -599,6 +603,7 @@ export default function subagents(
           await conversations.setStanding(tx, id, false)
         }
       }
+      return discovered
     }, ctx)
   }
   host.implement(Pin, {
@@ -661,8 +666,8 @@ export default function subagents(
           }
           return { id }
         }, ctx)
+      await pruneRetired(ctx)
       if ('missing' in result) {
-        await pruneRetired(ctx)
         throw new Error(
           `Unknown standing agent @${name}. Standing agents: ${result.missing.join(', ') || 'none'}`,
         )
@@ -761,6 +766,7 @@ export default function subagents(
   }
   const Instruction = createInstruction(host, failures)
   host.onOpen(async () => {
+    reconciled = undefined
     await pruneRetired(BACKGROUND_CONTEXT)
     for (const { name } of await residentDefinitions()) {
       const eagerResident = name !== 'ultimate'
@@ -776,9 +782,7 @@ export default function subagents(
     hooks: [
       hook(GenerationTask, {
         // Pi upstream: @earendil-works/pi-durable@1.10.0 — patched transactional beforeInput hook.
-        prepareInput: async () => {
-          await agentDefinitions(host)
-        },
+        prepareInput: (_input, ctx) => pruneRetired(ctx),
         beforeInput: async (_input, { tx, conversationId, agent }) => {
           await refreshStanding(tx, conversationId, agent)
           return stateNote(tx, conversationId, Date.now())
@@ -831,9 +835,11 @@ export default function subagents(
         )
         if (!usesDefinitions) return undefined
         const discovered = await agentDefinitions(host)
+        const available = host.modelRuntime.getAvailableSnapshot()
         const definitions = discovered.definitions
           .map((agent) => {
-            const runs = runsLabel(agent.runs)
+            const reason = definitionFallback(agent, available)
+            const runs = reason ? `${reason} → parent model` : runsLabel(agent.runs)
             return `${agent.name}${runs ? ` (${runs})` : ''}: ${agent.description}`
           })
           .join('\n')
@@ -1086,16 +1092,22 @@ export default function subagents(
               return createdAction
             }, context)
             const isolate = await workspaces.get(action.conversationId, context)
-            const isolateInfo = isolate
-              ? `\nIsolate: ${isolate.path}\nBranch: ${isolate.branch}${warning}`
-              : ''
+            const reason =
+              definition && definitionFallback(definition, host.modelRuntime.getAvailableSnapshot())
+            const fallback =
+              reason && parent.model
+                ? `\n${definition.name}: ${reason}, running on ${refName(parent.model)}`
+                : ''
+            const startInfo =
+              fallback +
+              (isolate ? `\nIsolate: ${isolate.path}\nBranch: ${isolate.branch}${warning}` : '')
             const background =
               args.background === true ||
               (index.agents[String(action.conversationId)]?.background ?? false)
             await api.details(details(action.conversationId, background), context)
             if (background)
               return finish(
-                `${args.action === 'message' ? 'Sent message to subagent' : 'Started subagent'} ${action.conversationId}. Its report wakes you when it answers.${isolateInfo}`,
+                `${args.action === 'message' ? 'Sent message to subagent' : 'Started subagent'} ${action.conversationId}. Its report wakes you when it answers.${startInfo}`,
                 details(action.conversationId, background),
               )
             if (
@@ -1108,7 +1120,7 @@ export default function subagents(
               ))
             )
               return finish(
-                `Wait yielded for subagent ${action.conversationId}; work continues. ${YIELDED}${isolateInfo}`,
+                `Wait yielded for subagent ${action.conversationId}; work continues. ${YIELDED}${startInfo}`,
                 details(action.conversationId, background, { yielded: true }),
               )
             const settled = (await api.snapshot(Subagents, api.conversationId, context))!.actions[
@@ -1129,7 +1141,7 @@ export default function subagents(
                   outcome: 'unanswered' as const,
                 }
             return finish(
-              result.text + isolateInfo,
+              result.text + startInfo,
               details(action.conversationId, background, {
                 ...(settled.answer === undefined ? {} : { answerId: settled.answer }),
                 outcome: result.outcome,

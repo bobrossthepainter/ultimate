@@ -86,6 +86,7 @@ export {
   ErrorReport,
   ExtensionName,
   FileUpload,
+  FirstRunSetup,
   inboxRenderer,
   inlineCodeRenderers,
   linkRenderers,

@@ -137,12 +137,11 @@ it('ships a resident Ultimate definition with valid tools; standing addresses cr
   expect(definition.resident).toBe(true)
   const ultimate = await f.subagents.standing('ultimate', context)
   const agent = await (await f.server.harness.conversation(ultimate, context))!.agent(context)
-  // mcp exists only while mcpServers names a server; the fixture configures none. review_with_plannotator and
-  // review_with_lavish only while their off-by-default extensions are enabled (fork-only, .ultimate/FORK.md).
-  const offByDefault = ['mcp', 'review_with_plannotator', 'review_with_lavish']
+  // The fixture has no MCP servers, ShowMe, Plannotator or Lavish.
+  const unavailable = ['mcp', 'watch_video', 'review_with_plannotator', 'review_with_lavish']
   const shippedTools = [...definition.tools!, 'request_secrets']
   expect(agent.tools.map((tool) => tool.name).toSorted()).toEqual(
-    shippedTools.filter((name) => !offByDefault.includes(name)).toSorted(),
+    shippedTools.filter((name) => !unavailable.includes(name)).toSorted(),
   )
   // todo is deferred: @ultimate names it, the root agent does not get it.
   expect(definition.tools).toContain('todo')

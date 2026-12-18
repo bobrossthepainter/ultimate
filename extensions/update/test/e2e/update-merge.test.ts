@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { afterAll, expect, it } from 'vitest'
 import { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { git } from '../../../../lib/git.ts'
-import { writeJson } from '../../../../lib/json-file.ts'
 import { readSettings, userSettingsPath } from '../../../../lib/settings.ts'
 import { context } from '../../../../server/harness.ts'
 import { Standing } from '../../../subagents/api.ts'
@@ -114,9 +113,12 @@ it.concurrent('offers no merge where the clone is not the project', async () => 
 it.concurrent('persists channel switches, guards migrations pre-switch, hands guides to @ultimate, and applies with allowMigration', async () => {
   const home = await temp()
   const root = await sourceCopy(home)
-  const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  await writeJson(join(root, 'package.json'), { ...pkg, version: '2026.12.0' })
   await rm(join(root, '.ultimate/settings.json'))
+  const manifest = join(root, 'package.json')
+  await writeFile(
+    manifest,
+    (await readFile(manifest, 'utf8')).replace(/"version": "[^"]+"/, '"version": "2026.12.0"'),
+  )
   await git(root, 'init', '-q', '-b', 'main')
   await git(root, 'add', '-A')
   await commit(root, '-m', 'base')
@@ -137,7 +139,11 @@ it.concurrent('persists channel switches, guards migrations pre-switch, hands gu
     join(pusher, 'migrations/2026.12.1-breaking.md'),
     '# 2026.12.1 Breaking Change\nBack up settings before switching.\n',
   )
-  await writeJson(join(pusher, 'package.json'), { ...pkg, version: '2026.12.1' })
+  const pkg = await readFile(join(pusher, 'package.json'), 'utf8')
+  await writeFile(
+    join(pusher, 'package.json'),
+    pkg.replace('"version": "2026.12.0"', '"version": "2026.12.1"'),
+  )
   await git(pusher, 'add', '-A')
   await commit(pusher, '-m', 'release 2026.12.1 with migration')
   const vNext = await git(pusher, 'rev-parse', 'HEAD')

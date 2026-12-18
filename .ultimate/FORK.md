@@ -122,6 +122,8 @@ so branches adding divergences in parallel do not edit the same lines.
   2026-12-05 merge: `gitWith` in `lib/git.ts` takes upstream's timeout message and `slowGitTimeoutMs`, the lander's
   `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
   upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`; 2026-12-10 merge: upstream's `ignoring(isExitCode(1))` and `inWorkTree` guards are kept on the routed `exec.git` calls (`lib/git.ts` `isolatable`, `extensions/review/`, `extensions/workspaces/workspaces.ts`, `extensions/lineage/`, `extensions/coding-tools/server.ts`, `extensions/prompt/server.ts`), and `extensions/acp/` leaves the host-local allowlist with the folder; 2026-12-11 merge (v2): review, info, lineage catch-up/rewind and onboarding's git setup are gone upstream, so their routed calls went with them; upstream's new `extensions/diff/` reads its diffs through `exec.run`/`exec.git` and a historic image through `exec.start` (binary stdout), `extensions/tester/` routes upstream's check-cache `cleanHead` and `contains` through `exec.git`, `contains` in `lib/git.ts` takes the `Git` to run like `isolatable`, `listWorktrees` in `extensions/workspaces/tree.ts` takes the `ExecService` (and the fork's own lander `contains` is gone), the lander's `runCheck`, `landerCheckout`, `mergeIntoIntegration` and push go through `exec`, and the project-level `.ultimate/extensions/diff-scan` tool diffs through `host.need(Exec).git`; host-local and allowlisted: `extensions/launcher/` (starts Ultimate supervisors and `git clone`/`init`s new project folders on this machine) and `lib/packages.ts` (the lander's `pnpm install` into Ultimate's own clone); the Info panel's Execution section went with `extensions/info/`, so where a conversation's commands run is read through exec's `target` action only)
+  The 2026-12-18 merge routes the worktree's new `rev-parse --verify --quiet <target>@{upstream}` through
+  `exec.git` too, beside the routed `rev-list` calls counting unlanded work and checking remote branches.
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -141,7 +143,7 @@ so branches adding divergences in parallel do not edit the same lines.
 ### SSH exec extension
 
 - Touches: `extensions/ssh-exec/`, `extensions/setup/` (`SSH exec` area), `shared/extension-api.ts` (`defaultOff`),
-  `test/e2e/ssh-exec.test.ts`
+  `test/e2e/ssh-exec.test.ts`. The 2026-12-18 setup changes keep the SSH area beside updated model diagnostics
 - Why: Off-by-default `ssh` protocol for `exec.protocol`: a root's commands run on an SSH target sharing its files
   (pod-local toolchain container)
 - Upstream: candidate
@@ -161,7 +163,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/browser/server.ts` (`sandboxHint`), `extensions/browser/README.md`,
   `extensions/browser/test/browser-binary.test.ts`. With upstream's 2026.12.1 video recording, `sandboxHint` still
-  handles launch failures before Playwright creates the recording context on the host
+  handles launch failures before Playwright creates the recording context on the host. The 2026-12-18 merge keeps
+  the hint and its tests alongside upstream's removal of the macOS Google Chrome fallback
 - Why: A launch that fails with "No usable sandbox" names `ULTIMATE_CHROMIUM_SANDBOX=0` and that it leaves the
   container as the only boundary. Upstream added its own hint for "Chromium sandboxing failed" (Ubuntu AppArmor) in the
   2026-12-09 merge; `sandboxHint` matches both texts and carries upstream's wording beside the container boundary
@@ -178,7 +181,7 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/plannotator/`, `extensions/caddy/` (`api.ts`, `CaddyApi.publish`), `agents/ultimate.md`
   (tool), `shared/extension-api.ts` (`defaultOff`), `vite.config.ts` (host-local), `test/caddy.test.ts`,
-  `test/e2e/plannotator.test.ts`
+  `test/e2e/plannotator.test.ts`. The 2026-12-18 merge keeps both review tools beside upstream's `watch_video`
 - Why: Off-by-default `review_with_plannotator`: a pinned Plannotator on one or more repositories, published through
   Caddy on the LAN domain; the user's feedback returns as input
 - Upstream: local-only
@@ -271,7 +274,8 @@ so branches adding divergences in parallel do not edit the same lines.
   hour-long caches, a `keep-warm.renew` task and a `keep-warm.ping` Activity event). The fork kept its own
   extension and added the same `PingEvent` to `refs.ts`, emitted after each ping, so upstream's Activity rows work.
   The 2026.12.1 merge keeps the coordinator's `cache` default and the subagents' `cache` field alongside upstream's
-  tester instructions and start cards
+  tester instructions and start cards. The 2026-12-18 merge retains `cache` in agent definitions and the editor's
+  save action alongside upstream's model fallback warnings and resident retirement
 - Follow-up: keep `extensions/keep-warm/` identical to the PR branch `give-back/cache-warming`: a fix goes into the
   PR branch first, then here. If upstream merges #410, the divergence ends. If upstream changes keep-warm
   meanwhile, resolve towards #410 and update the PR. Its screenshots live on the fork's `pr-assets/keep-warm`
@@ -377,7 +381,9 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Standing lookup names discovery errors
 
-- Touches: `extensions/subagents/server.ts` (`standing()` and `discoveryError`), `extensions/subagents/test/standing.test.ts`
+- Touches: `extensions/subagents/server.ts` (`standing()` and `discoveryError`), `extensions/subagents/test/standing.test.ts`.
+  Upstream now prunes retired residents on lookup and input (2026-12-18 merge); a failed discovery still reports
+  the parse error before a missing-name result
 - Why: A standing agent whose definition fails to parse (an unknown field from a newer core) was reported as
   `Unknown standing agent @x. Standing agents: none`; the lookup now throws the discovery error naming the file, the
   parse error and the fix
@@ -398,7 +404,9 @@ so branches adding divergences in parallel do not edit the same lines.
 - Touches: `server/harness.ts`, `server/extensions.ts` (`workHome`, `ULTIMATE_WORK_HOME`), `extensions/workspaces/`
   (worktrees, lander checkout, `lander-tmp` for non-local targets), `extensions/attachments/server.ts`,
   `extensions/coding-tools/` (commit-logs, background logs; background shell prints its own pid as the pgid),
-  `extensions/instance/server.ts`, `scripts/reset.ts`, `test/e2e/ssh-exec.test.ts`, docs
+  `extensions/instance/server.ts`, `scripts/reset.ts`, `test/e2e/ssh-exec.test.ts`, docs. Since the 2026-12-18 merge
+  `extensions/attachments/` reads native audio from `workHome`, and `extensions/showme/` checks uploaded clips
+  against `workHome/attachments` while browser recordings stay under `home/recordings`
 - Why: D5 of the execution-location decisions: files the execution environment must see at the same path live in an
   environment-owned folder, so remote-ssh's sync can cover it; SQLite, secrets and locks stay host-only. Background
   `bash` on an ssh-exec target logged to the host's home and named the local `ssh`'s pgid in its kill hint
@@ -416,7 +424,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Lavish extension
 
 - Touches: `extensions/lavish/`, `package.json` and `pnpm-lock.yaml` (`lavish-axi`, exact pin), `agents/ultimate.md`
-  (tool), `shared/extension-api.ts` (`defaultOff`), `vite.config.ts` (host-local)
+  (tool, beside upstream's `watch_video` since the 2026-12-18 merge), `shared/extension-api.ts` (`defaultOff`),
+  `vite.config.ts` (host-local)
 - Why: Off-by-default `review_with_lavish`: an agent opens an HTML plan in a pinned, private Lavish (no telemetry,
   share or hooks), published through Caddy on the LAN domain; each batch of the user's notes returns as input
 - Upstream: local-only
@@ -430,7 +439,7 @@ so branches adding divergences in parallel do not edit the same lines.
   upstream's threads switch with a Tab shortcut that ui-sdk's shortcuts skip once the menu prevented the key, and
   `#` lists @ultimate plus in-flight branches without the roots filter (v2 has no roots; threads are `Unlisted`).
   Upstream's 2026.12.1 SDK no longer streams the root before selection; `ComposerCompletion` stays exported from
-  both SDK entry points
+  both SDK entry points, alongside `FirstRunSetup` since the 2026-12-18 merge
 - Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer;
   other extensions add triggers or items through `CompletionTriggers`
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
@@ -442,7 +451,8 @@ so branches adding divergences in parallel do not edit the same lines.
   wraps dictation's mic with the start icon beside it, the loop in `loop.web.ts`, the `handover` action on classify,
   its test, README; listening while the agent works and optional headphone interruptions use the same contracts),
   and `web/src/sdk/client.ts` with its re-exports in `hooks.ts` and `solid.ts`
-  (`holdBundleSwitch`: a running loop holds the page on its web bundle, since a landing's reload ended a session
+  (`holdBundleSwitch`, still exported alongside `FirstRunSetup` in the 2026-12-18 merge: a running loop holds the
+  page on its web bundle, since a landing's reload ended a session
   mid-sentence; test in `test/web/client.test.ts`). The 2026.12.1 SDK drops `dismissMissingConversation`, not
   `holdBundleSwitch`; the bundle switch itself is unchanged. It uses dictation's `capture` and `transcribe`, and reads each answer through
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
@@ -456,7 +466,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Finite background jobs keep an idle instance awake
 
 - Touches: `extensions/coding-tools/` (Bash `server` option, background registrations, launch identity and cleanup),
-  `extensions/lifecycle/` (`state.active`), `test/e2e/ssh-exec.test.ts` (launch identity)
+  `extensions/lifecycle/` (`state.active`), `test/e2e/ssh-exec.test.ts` (launch identity). The 2026-12-18 merge
+  keeps `serverHint` alongside upstream's new refusal to kill PIDs from a lookup
 - Why: Background builds have no durable task, so an idle shutdown could kill them. Count them until they end,
   except explicit servers. Distinguish host launches even when a container reuses the PID so stale groups cannot
   keep an instance awake after restart.
@@ -465,7 +476,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Private project secret requests
 
 - Touches: `extensions/secret-request/` including its `@ultimate` tool overlay, and the fork's tool list assertion in
-  `test/ultimate.test.ts`.
+  `test/ultimate.test.ts`. Since the 2026-12-18 merge the fixture includes `request_secrets` but omits upstream's
+  `watch_video` (ShowMe is off there) alongside Plannotator and Lavish; all three remain in `agents/ultimate.md`
 - Why: Collect project credentials in a masked conversation and Inbox card, write them to the persistent project's
   ignored dotenv file and send only a receipt to the agent. Ultimate's global keys stay in Settings.
 - Upstream: candidate (the destination check uses this fork's shared-files Exec routing)
@@ -486,16 +498,10 @@ so branches adding divergences in parallel do not edit the same lines.
   show configured remotes when discovery has no tailnet ports, and report proxy failures without assuming Tailscale.
 - Upstream: local-only for Caddy; the remote fallback and errors are candidates
 
-### Release-independent update fixture
-
-- Touches: `extensions/update/test/e2e/update-merge.test.ts`
-- Why: Upstream's 2026.12.1 release made the migration test start at its target version. Set both fixture versions
-  explicitly instead of assuming the checkout still ships 2026.12.0
-- Upstream: candidate
-
 ### MCP OAuth sign-in
 
-- Touches: `extensions/mcp/` (server, credential store, sign-in actions, shared server row, return dialog and tests)
+- Touches: `extensions/mcp/` (server, credential store, sign-in actions, shared server row, return dialog and tests).
+  The 2026-12-18 merge adds upstream's required-argument check before a tool call, not a second sign-in flow
 - Why: Use Pi’s MCP OAuth client with automatic HTTPS return on remote browsers and loopback or paste locally,
   without changing Ultimate’s request admission or requiring manually supplied tokens
 - Upstream: candidate
