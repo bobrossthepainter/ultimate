@@ -1,9 +1,10 @@
-Suggests skills, agents and conversations while you type in the composer: `/` at the start, `@` and `#`.
+Suggests skills and agents while you type in the composer: `/` at the start and `@`.
 
 - **`/`** at the start of the message lists the skills this Ultimate discovered (`useSystem().skills`) and inserts
   `/skill:<name> `. Sent to a conversation, the server expands it with the skills of that conversation's directory.
 - **`@`** lists the standing agents by their address (`@ultimate` and the others) and inserts `@<name> `.
-- **`#`** lists @ultimate's conversation and the branches still in flight (not concluded; no subagents or threads), recently active first, matched by id or title, and inserts `#<id> `.
+
+For `#` conversation references, see the [sidebar picker](../sidebar/README.md).
 
 The list opens at the caret, filters as you type, and ↑/↓ move the highlight while it is open. Enter or Tab inserts
 the highlighted item, Escape closes the open list (without stopping the run; with no list showing, Escape stops the run as always) and a tap or click chooses an item without

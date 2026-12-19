@@ -31,7 +31,12 @@ it('adds native audio for a capable model without changing the saved attachment 
       { name, path, size: '4 B', mimeType: 'audio/wav' },
     ])
     const message: UserMessage = { role: 'user', content: text, timestamp: 1 }
-    const extension = attachments({ workHome: home, onOpen: () => {}, notice: () => {} })
+    const extension = attachments({
+      workHome: home,
+      onOpen: () => {},
+      notice: () => {},
+      resource: (_, create) => create(),
+    })
     const hooks = extension.hooks![0].handlers as GenerationHooks
     const request = async (modelId: string) => {
       const messages = [message]

@@ -27,7 +27,13 @@ import { setup } from '../../setup.ts'
 import type { LanderEntry, WorkspaceIndex } from '../../types.ts'
 import { createLander, landerCheckout, landerPath } from '../../lander.ts'
 import { Exec } from '../../../exec/api.ts'
-import { CheckCache, CheckRan, SubmissionFailed, SubmissionLanded } from '../../api.ts'
+import {
+  CheckCache,
+  CheckRan,
+  SubmissionFailed,
+  SubmissionLanded,
+  WorkspacesApi,
+} from '../../api.ts'
 import lineage, { startBranch } from '../../../lineage/server.ts'
 import {
   actions as conversationActions,
@@ -963,6 +969,16 @@ it.concurrent('lets an ownerless history fork submit its own workspace', async (
   expect(report).toContain('landed as')
   expect(await readFile(join(f.projectRoot, 'branch.txt'), 'utf8')).toBe('branch.txt')
 })
+it.concurrent('lets another extension submit a branch through the WorkspacesApi contract', async () => {
+  const f = await lander({ checks: ['test -f base.txt'] })
+  const id = await f.create()
+  await f.service.ready(id, context)
+  await commit((await f.service.get(id, context))!.path, 'contract.txt')
+  await f.host.need(WorkspacesApi).submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect(await readFile(join(f.projectRoot, 'contract.txt'), 'utf8')).toBe('contract.txt')
+})
 it.concurrent('records neither the submission nor the landing report in the message log', async () => {
   const f = await lander({}, undefined, true)
   const id = await f.create()
@@ -1743,6 +1759,31 @@ it.concurrent('resumes a landing interrupted before its push: pushes and reports
   const steps = result.steps.map((row) => row.step)
   expect(steps.slice(steps.lastIndexOf('started'))).toEqual(['started', 'pushing to origin'])
   expect(await messageLog(f)).toEqual([])
+})
+it.concurrent('lands a submission that already merged a diverged, conflicting remote target', async () => {
+  const { paths, bare } = await withRemote()
+  const f = await lander({ push: 'origin' }, paths)
+  const other = join(f.directory, 'other')
+  await git(f.directory, 'clone', '-q', bare, other)
+  await writeFile(join(other, 'base.txt'), 'remote')
+  await git(other, '-c', 'user.email=t@e.com', '-c', 'user.name=T', 'commit', '-qam', 'remote')
+  await git(other, 'push', '-q', 'origin', 'main')
+  await writeFile(join(f.projectRoot, 'base.txt'), 'local')
+  await git(f.projectRoot, 'commit', '-qam', 'local')
+  const id = await f.create()
+  await f.service.ready(id, context)
+  const workspace = (await f.service.get(id, context))!.path
+  await git(workspace, 'fetch', '-q', 'origin', 'main')
+  await expect(git(workspace, 'merge', '-q', 'FETCH_HEAD')).rejects.toThrow('git merge')
+  await writeFile(join(workspace, 'base.txt'), 'both')
+  await git(workspace, 'commit', '-qam', 'Merge origin/main')
+  const tip = await git(workspace, 'rev-parse', 'HEAD')
+  await f.service.submit(id, 'None', context)
+  const [report] = await submitted(f, id)
+  expect(report).toContain('landed as')
+  expect(report).toContain('Pushed to origin/main.')
+  expect(await git(f.projectRoot, 'rev-parse', 'main')).toBe(tip)
+  expect(await git(bare, 'rev-parse', 'main')).toBe(tip)
 })
 it.concurrent('reports a local landing whose push retry conflicts as landed locally', async () => {
   const { paths, bare } = await withRemote()

@@ -46,7 +46,7 @@ import type { Reply, Via } from './refs.ts'
 import { checkReply, replyText } from '../../lib/question-answers.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { imagesParameter, SCAN_PAGE } from '../../lib/images.ts'
-import { actsFor, parentOf, Started, starterOf } from './addresses.ts'
+import { actsFor, parentOf, recipientName, Started, starterOf } from './addresses.ts'
 import { delivery, reportChild } from './delivery.ts'
 import { receiptOf, send } from './send.ts'
 import type { Device } from '../../shared/events.ts'
@@ -282,7 +282,11 @@ export default function messages(host: ExtensionHost) {
         const started = (await tx.doc(Started, id)).by
         const by =
           started === undefined ? undefined : await host.need(ConversationsApi).ownerIn(tx, started)
-        if (by !== undefined && ![by, id, 'landing'].includes(data.by) && !concluded.has(by))
+        if (
+          by !== undefined &&
+          ![by, started, id, 'landing'].includes(data.by) &&
+          !concluded.has(by)
+        )
           reports.push({ id, by })
       }
       const who = data.by === 'user' ? 'the user' : `#${data.by}`
@@ -505,11 +509,16 @@ export default function messages(host: ExtensionHost) {
               ),
               ctx,
             ))
+          const to = (
+            await host.harness().snapshot(Messages, ROOT_CONVERSATION_ID, ctx)
+          )?.messages.find((m) => m.id === id)?.to
+          const recipient = typeof to === 'number' ? await recipientName(host, to, ctx) : undefined
+          const sent = wake === false ? 'left as a note' : 'sent'
           return {
             output: [
               {
                 type: 'text',
-                text: `Message ${id} ${wake === false ? 'left as a note' : 'sent'}.`,
+                text: `Message ${id} ${sent}${recipient ? ` ${wake === false ? 'for' : 'to'} ${recipient}` : ''}.`,
               },
             ],
           }

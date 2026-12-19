@@ -2,7 +2,7 @@ import { button } from '@ui-sdk/core/button'
 import { mount as mountPrimitive, settle } from '@ui-sdk/core/testing'
 import { flush } from 'solid-js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { parseConversationId, parseEntryId } from '../../../../lib/ids.shared.ts'
+import { parseConversationId } from '../../../../lib/ids.shared.ts'
 import type { SystemInfo } from '../../../../shared/protocol.ts'
 import { FakeSource, fakeSubscriptions } from '../../../../test/web/fake-source.ts'
 import { renderSolid } from '../../../../test/web/solid-dom-setup.ts'
@@ -51,12 +51,10 @@ vi.mock('../../../../web/src/sdk/client.ts', async () => {
 
 import { fillComposer, getDraft } from '../../../../web/src/app/drafts.ts'
 import { Composer } from '../../../../web/src/app/composer.solid.tsx'
-import { api, registry, store, uiState } from '../../../../web/src/sdk/client.ts'
+import { api, registry, store } from '../../../../web/src/sdk/client.ts'
 import { registerShortcut } from '../../../../web/src/sdk/shortcuts.ts'
 import { ComposerRedirect, provide } from '../../../../web/src/sdk/solid.ts'
 import { CompletionTriggers } from '../../ui.solid.tsx'
-import { Unlisted } from '../../../sidebar/ui.solid.tsx'
-import { StandingDoc } from '../../../subagents/ui.solid.tsx'
 
 beforeEach(async ({ onTestFinished }) => {
   harness.sources.length = 0
@@ -172,34 +170,6 @@ it('Escape stops the run when a typed /word matches no skill and no list shows',
   expect(harness.posts.at(-1)?.path).toBe('/api/conversations/33/abort')
 })
 
-it('# inserts what the current text matches, also before the list catches up, and ranks a typed id first', async () => {
-  const conversations = Array.from({ length: 80 }, (_, at) => ({
-    id: parseConversationId(at === 0 ? 1 : 100 + at),
-    title: `task ${at}`,
-    busy: false,
-    inputAt: at,
-    branchOf: { conversationId: parseConversationId(1), at: parseEntryId(1) },
-  }))
-  harness.sources[0].send('conversations', conversations)
-  const editor = await mount(34)
-  await type(editor, '#17')
-  await vi.waitFor(() => expect(options()[0]).toContain('#179'))
-  await type(editor, '0')
-  expect(options()[0]).toContain('#179')
-  await press(editor, 'Tab')
-  expect(getDraft(34).get().text).toBe('#170 ')
-  await type(editor, '#1')
-  await vi.waitFor(() => expect(options()[0]).toBe('task 0#1'))
-  await press(editor, 'Enter')
-  expect(getDraft(34).get().text).toBe('#170 #1 ')
-  await type(editor, '#1')
-  await press(editor, 'Tab')
-  expect(getDraft(34).get().text).toBe('#170 #1 #1 ')
-  await type(editor, '#1')
-  await press(editor, 'Shift+Enter')
-  expect(getDraft(34).get().text).toBe('#170 #1 #1 #1')
-})
-
 it('offers suggestions in a composer that writes a new conversation’s first prompt', async () => {
   await mount(35)
   const container = renderSolid(() => (
@@ -274,61 +244,4 @@ it('Enter sends a /word no item matches while another extension’s / items are 
   expect(harness.posts.filter(({ path }) => path.endsWith('/submit'))).toEqual([
     { path: '/api/conversations/45/submit', body: { text: '/no-such-item', images: [] } },
   ])
-})
-
-const branchOf = { conversationId: parseConversationId(1), at: parseEntryId(1) }
-
-it('# lists only @ultimate and the branches in flight, most recent first', async () => {
-  await registry.setLoaders({
-    '/extensions/composer-complete/web.solid.tsx': () => import('../../web.solid.tsx'),
-    '/extensions/threads/web.solid.tsx': async () => ({
-      default: { provides: [provide(Unlisted, () => () => new Set([65]))] },
-    }),
-  })
-  const conversation = (id: number, title: string, rest: object = {}) => ({
-    id: parseConversationId(id),
-    title,
-    busy: false,
-    inputAt: id,
-    ...rest,
-  })
-  harness.sources[0].send('conversations', [
-    conversation(1, 'root'),
-    conversation(2, 'ultimate', { label: 'agent' }),
-    conversation(60, 'live branch', { branchOf }),
-    conversation(61, 'newer live branch', { branchOf }),
-    conversation(62, 'concluded branch', { branchOf }),
-    conversation(63, 'branch of a concluded branch', {
-      branchOf: { conversationId: parseConversationId(62), at: parseEntryId(1) },
-    }),
-    conversation(64, 'worker', {
-      parentConversationId: parseConversationId(61),
-      ownerTaskId: 9,
-      forkOf: branchOf,
-    }),
-    conversation(65, 'thread', { branchOf }),
-  ])
-  uiState.receive({ 'ext.conversations.concluded': [62] })
-  const editor = await mount(49)
-  const root = harness.server!.of(1)!
-  root.send('doc', { kind: StandingDoc.kind, value: { ultimate: parseConversationId(2) } })
-  flush()
-  await type(editor, '#')
-  await vi.waitFor(() =>
-    expect(options()).toEqual(['newer live branch#61', 'live branch#60', 'ultimate#2']),
-  )
-})
-
-it('# matches conversation titles with combining marks', async () => {
-  harness.sources[0].send('conversations', [
-    { id: parseConversationId(46), title: 'दिल्ली trip', busy: false, branchOf },
-    { id: parseConversationId(47), title: 'cafe\u0301 menu', busy: false, branchOf },
-  ])
-  const editor = await mount(48)
-  await type(editor, '#दिल्ली')
-  await vi.waitFor(() => expect(options()).toEqual([expect.stringContaining('#46')]))
-  fillComposer(48, '')
-  flush()
-  await type(editor, '#cafe\u0301')
-  await vi.waitFor(() => expect(options()).toEqual([expect.stringContaining('#47')]))
 })

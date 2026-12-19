@@ -231,7 +231,7 @@ export async function runLanderCheck(
   try {
     let exit: Awaited<ReturnType<typeof runGroup>>
     try {
-      exit = await runGroup('/bin/bash', ['-c', command], {
+      exit = await runGroup('/bin/bash', ['-c', `unset NODE_ENV\n${command}`], {
         cwd: path,
         env: { ...process.env, TMPDIR: tmp, ...(base && { ULTIMATE_LANDER_BASE: base }) },
         pidFile: join(pids, `${process.pid}-${randomUUID()}.pid`),
@@ -776,7 +776,10 @@ export function createLander(
               ) {
                 await remote(exec, path, signal, 'fetch', '-q', settings.push, target)
                 const fetched = await exec.git(path, 'rev-parse', 'FETCH_HEAD')
-                if (!(await contains(path, exec.git, fetched, 'HEAD'))) {
+                if (
+                  !(await contains(path, exec.git, fetched, 'HEAD')) &&
+                  !(await contains(path, exec.git, fetched, entry.tip))
+                ) {
                   await step(run, `merging ${settings.push}/${target}`)
                   if (
                     await mergeIntoIntegration(

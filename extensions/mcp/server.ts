@@ -18,17 +18,19 @@ import type { Tool, McpOAuthConfig } from '@earendil-works/pi-mcp'
 import { implementAction } from '../../lib/actions.ts'
 import { readSecret } from '../../lib/secrets.ts'
 import { retryAfter, type Cancel } from '../../lib/timers.shared.ts'
-import { readSettings, userSettingsPath } from '../../lib/settings.ts'
+import { readSettings, userSettingsPath } from '@ultimate/lib/settings.ts'
 import type { ExtensionAction } from '../../server/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import { McpApi } from './api.ts'
+import type { McpCallRequest, McpCallResult } from './api.ts'
 import { needsLogin, oauth } from './oauth.ts'
 import { LoginAction, FinishAction, LogoutAction, ReconnectAction, StatusAction } from './refs.ts'
 import type { McpServerStatus } from './refs.ts'
 import { overshadowed, rebuiltOnOpen } from '../../lib/errors.shared.ts'
 
-export const traceSealed = true
 export const reloadOnSettings = true
 export const pollActions = ['status']
+export const traceSealed = true
 
 const PROGRESS_RENEWED_CALL_TIMEOUT_MS = 10 * 60_000
 const FIRST_RETRY = 5_000
@@ -124,11 +126,14 @@ const expandAll = async (home: string, values: Record<string, string>, found: st
     ),
   ) as Record<string, string>
 
-const redact = (server: Server, error: unknown) =>
+const redactText = (server: Server, text: string) =>
   server.resolvedSecretsForRedaction.reduce(
-    (text, secret) => text.replaceAll(secret, '***'),
-    error instanceof Error ? error.message : String(error),
+    (value, secret) => value.replaceAll(secret, '***'),
+    text,
   )
+
+const redact = (server: Server, error: unknown) =>
+  redactText(server, error instanceof Error ? error.message : String(error))
 
 async function configured(host: ExtensionHost) {
   const layers: [McpServerStatus['source'], JsonObject][] = [
@@ -232,7 +237,10 @@ async function toolHint(server: Server, client: McpClient, tool: string, signal?
 
 const loginHint = 'Sign in from MCP servers in the status line or Extensions panel.'
 const renewTimeoutOnProgress = () => {}
-const failure = (text: string) => ({ output: [{ type: 'text' as const, text }], isError: true })
+const failure = (text: string): McpCallResult => ({
+  output: [{ type: 'text' as const, text }],
+  isError: true,
+})
 
 const views = new WeakMap<
   ExtensionHost,
@@ -502,6 +510,73 @@ export default async function mcp(host: ExtensionHost) {
   })
 
   const names = [...servers.keys()]
+
+  async function connected(name: string) {
+    const server = servers.get(name)
+    if (!server)
+      return failure(
+        `No MCP server named ${name}.${names.length ? ` Configured: ${names.join(', ')}` : ' No MCP servers are configured.'}`,
+      )
+    await server.connectionQueueTail
+    if (server.state !== 'connected' || !server.client)
+      return failure(
+        `MCP server ${name} is ${server.state}: ${server.oauth ? loginHint : (server.error ?? 'not connected')}`,
+      )
+    return { server, client: server.client }
+  }
+
+  async function callTool(
+    { server: name, tool, args }: McpCallRequest,
+    signal?: AbortSignal,
+  ): Promise<McpCallResult> {
+    const target = await connected(name)
+    if ('isError' in target) return target
+    const { server, client } = target
+    const input = args ?? {}
+    const listed = server.tools.find((entry) => entry.name === tool)
+    const required = listed?.inputSchema.required
+    if (listed && Array.isArray(required)) {
+      const missing = required.filter(
+        (key) => typeof key === 'string' && !Object.hasOwn(input, key),
+      )
+      if (missing.length)
+        return failure(`Missing required arguments: ${missing.join(', ')}\n${schemaOf(listed)}`)
+    }
+    try {
+      const result = await client.callTool(tool, input, {
+        signal,
+        timeoutMs: PROGRESS_RENEWED_CALL_TIMEOUT_MS,
+        onProgress: renewTimeoutOnProgress,
+      })
+      const output = toLlmContent(result).map((part) =>
+        part.type === 'text' ? { ...part, text: redactText(server, part.text) } : part,
+      )
+      if (result.isError !== true) return { output, isError: false }
+      const hint = await toolHint(server, client, tool, signal)
+      return {
+        output: [...output, { type: 'text' as const, text: hint }],
+        isError: true,
+      }
+    } catch (error) {
+      if (loginRequired(server, client, error)) return failure(loginHint)
+      const brokenConnectionNoResend = !(
+        rateLimited(error) ||
+        signal?.aborted ||
+        error instanceof McpError ||
+        error instanceof McpTimeoutError ||
+        error instanceof McpAbortError
+      )
+      if (brokenConnectionNoResend && server.client === client)
+        rebuiltOnOpen('open reconnects every configured MCP server', restart(server))
+      const message = redact(server, error)
+      const hint =
+        error instanceof McpError ? await toolHint(server, client, tool, signal) : undefined
+      return failure(`MCP ${name}/${tool} failed: ${message}${hint ? `\n${hint}` : ''}`)
+    }
+  }
+
+  host.implement(McpApi, { call: callTool })
+
   return defineExtension({
     name: 'mcp',
     tools: names.length
@@ -528,59 +603,10 @@ export default async function mcp(host: ExtensionHost) {
               ),
             }),
             async execute({ server: name, tool, args, match }, _api, context) {
-              const server = servers.get(name)
-              if (!server)
-                return failure(`No MCP server named ${name}. Configured: ${names.join(', ')}`)
-              await server.connectionQueueTail
-              if (server.state !== 'connected' || !server.client)
-                return failure(
-                  `MCP server ${name} is ${server.state}: ${server.oauth ? loginHint : (server.error ?? 'not connected')}`,
-                )
-              if (!tool) return { output: [{ type: 'text', text: listing(server, match) }] }
-              const input = args ?? {}
-              const listed = server.tools.find((entry) => entry.name === tool)
-              const required = listed?.inputSchema.required
-              if (listed && Array.isArray(required)) {
-                const missing = required.filter(
-                  (key) => typeof key === 'string' && !Object.hasOwn(input, key),
-                )
-                if (missing.length)
-                  return failure(
-                    `Missing required arguments: ${missing.join(', ')}\n${schemaOf(listed)}`,
-                  )
-              }
-              const client = server.client
-              try {
-                const result = await client.callTool(tool, input, {
-                  signal: context.abortSignal,
-                  timeoutMs: PROGRESS_RENEWED_CALL_TIMEOUT_MS,
-                  onProgress: renewTimeoutOnProgress,
-                })
-                const output = toLlmContent(result)
-                if (result.isError !== true) return { output, isError: false }
-                const hint = await toolHint(server, client, tool, context.abortSignal)
-                return {
-                  output: [...output, { type: 'text' as const, text: hint }],
-                  isError: true,
-                }
-              } catch (error) {
-                if (loginRequired(server, client, error)) return failure(loginHint)
-                const brokenConnectionNoResend = !(
-                  rateLimited(error) ||
-                  context.abortSignal?.aborted ||
-                  error instanceof McpError ||
-                  error instanceof McpTimeoutError ||
-                  error instanceof McpAbortError
-                )
-                if (brokenConnectionNoResend && server.client === client)
-                  rebuiltOnOpen('open reconnects every configured MCP server', restart(server))
-                const message = redact(server, error)
-                const hint =
-                  error instanceof McpError
-                    ? await toolHint(server, client, tool, context.abortSignal)
-                    : undefined
-                return failure(`MCP ${name}/${tool} failed: ${message}${hint ? `\n${hint}` : ''}`)
-              }
+              if (tool) return callTool({ server: name, tool, args }, context.abortSignal)
+              const target = await connected(name)
+              if ('isError' in target) return target
+              return { output: [{ type: 'text', text: listing(target.server, match) }] }
             },
           }),
         ]

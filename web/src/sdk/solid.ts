@@ -22,6 +22,7 @@ export {
 } from './hooks.ts'
 export {
   closePanel,
+  commandApplies,
   composerDraft,
   covered,
   fillComposer,
@@ -33,6 +34,7 @@ export {
   openPanel,
   overlays,
   refreshModels,
+  replaceInComposer,
   runCommand,
   setShortcuts,
   setUiState,

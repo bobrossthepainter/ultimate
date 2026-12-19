@@ -243,6 +243,11 @@ export interface CommandContribution {
    * though not while a dialog is open.
    */
   whileTyping?: boolean
+  /**
+   * The command only shows a place (a surface, panel, Settings section or dialog) and changes nothing, so an agent may
+   * offer it as a `#open-<id>` link the user clicks (see the `open` extension).
+   */
+  opens?: boolean
   /** Hide the command when this returns false. */
   when?(context: UltimateContext): boolean
   /** Return a promise to have its failure reported. */
@@ -369,7 +374,7 @@ export const ComposerPlaceholder = definePoint<
   string | undefined
 >('ultimate.composerPlaceholder')
 /**
- * Suggestions while typing in the composer's text box (`composer-complete` provides it: `/`, `@` and `#` completion).
+ * Suggestions while typing in the composer's text box (`composer-complete` provides it: `/` and `@` completion).
  * The provider gets the box's `textarea` as `editor`. A key it handles calls `preventDefault`, and the box leaves it
  * alone: Enter does not send, ↑ does not recall. Nothing while nothing provides it.
  */
@@ -420,14 +425,19 @@ export const ErrorReport = definePoint<
 
 /**
  * Where the composer puts a file that is not an inline image (`attachments` provides it). `upload` stores the file,
- * stops when `signal` aborts (the chip was removed), and resolves with the `path` the prompt references. Files up to
- * `maxBytes` attach, and the host keeps them `keptMs`. Without a provider only images attach.
+ * reports bytes sent through `progress`, stops when `signal` aborts (the chip was removed), and resolves with the
+ * `path` the prompt references. A file attaches when it is at most `maxBytes(file)`; `limits` says so in words
+ * ("up to 8 MB"). The host keeps files `keptMs`. Without a provider only images attach.
  */
 export const FileUpload = definePoint<
   null,
   | {
-      upload: (file: File, options: { signal: AbortSignal }) => Promise<{ path: string }>
-      maxBytes: number
+      upload: (
+        file: File,
+        options: { signal: AbortSignal; progress?: (sent: number) => void },
+      ) => Promise<{ path: string }>
+      maxBytes: (file: File) => number
+      limits: string
       keptMs: number
     }
   | undefined

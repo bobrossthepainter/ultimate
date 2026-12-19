@@ -4,10 +4,11 @@ import type { FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux'
 import type { Message } from '@earendil-works/pi-ai'
 import { afterEach, beforeAll, expect, it } from 'vitest'
 import { context } from '../../../server/harness.ts'
-import { fauxServer, post, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { eventHost, fauxServer, post, sourceCopy, temp, until } from '../../../test/helpers.ts'
+import { EventLog } from '../../../server/events.ts'
 import { configure, ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable'
 import { Metadata } from '../../../server/metadata.ts'
-import { Overview, Thread } from '../../conversations/api.ts'
+import { Concluded, Overview, Thread } from '../../conversations/api.ts'
 import { Messages } from '../../messages/api.ts'
 
 let ultimateRoot: string
@@ -170,6 +171,48 @@ it("routes a thread's branch report to the thread, then to the source once the t
   expect((placed?.data as { delivery?: string } | undefined)?.delivery).toBe('note')
 })
 
+it('tells the source nothing when a thread closes its own finished branch together with itself', async () => {
+  const { server, ultimate, log, start } = await fixture()
+  await post(server, `/api/conversations/${ultimate}/submit`, { text: 'hello' })
+  await server.harness.waitForIdle(context)
+  const agent = await (await server.harness.conversation(ultimate, context))!.agent(context)
+  const tool = agent.deferred.find((candidate) => candidate.name === 'branch')
+  if (tool)
+    await server.harness.commit(
+      (tx) => configure(tx, ultimate, { modelTools: { add: [tool] } }),
+      context,
+    )
+  const thread = await start('BRANCH Explore')
+  const reports = async () => (await log())?.messages.filter((m) => m.report) ?? []
+  await until(async () => (await reports()).length === 1)
+  const branch = (await reports())[0].from as ConversationId
+  await server.harness.waitForIdle(context)
+
+  await server.extensions.invoke(
+    'conversations',
+    'conclude',
+    { ids: [branch, thread] },
+    new AbortController().signal,
+    thread,
+    'agent',
+  )
+  const [concluded] = await eventHost(() => server.harness, 'test').eventLog.recent({
+    events: [Concluded],
+  })
+  expect(concluded.data).toEqual({
+    conversations: [thread, branch].toSorted((a, b) => a - b),
+    by: thread,
+  })
+  await until(
+    async () =>
+      ((await server.harness.snapshot(EventLog, ROOT_CONVERSATION_ID, context))?.cursors[
+        'messages/concluded-by-another'
+      ] ?? 0) >= concluded.id,
+  )
+  await server.harness.waitForIdle(context)
+  expect(await reports()).toEqual([expect.objectContaining({ from: branch, to: thread })])
+})
+
 it('records replyTo (and omits note message) when forked from a specific entry', async () => {
   const { server, entries, ultimate, start } = await fixture()
   await post(server, `/api/conversations/${ultimate}/submit`, { text: 'first turn' })
@@ -299,4 +342,47 @@ it('rejects starting a thread from non-agent conversations', async () => {
     expect(res.data.error).toContain('Only @ultimate and standing agents can start threads')
     expect(res.data.error).toContain(candidate.label)
   }
+})
+
+it("starts a thread after the source compacted: the first request begins with the source's last request", async () => {
+  const { server, requests, ultimate, start } = await fixture()
+  for (const text of ['plan the thing', 'and more']) {
+    await post(server, `/api/conversations/${ultimate}/submit`, { text })
+    await server.harness.waitForIdle(context)
+  }
+  const conversation = (await server.harness.conversation(ultimate, context))!
+  await server.harness.waitForTask(await conversation.compact(undefined, context), context)
+  await post(server, `/api/conversations/${ultimate}/submit`, { text: 'after compaction' })
+  await server.harness.waitForIdle(context)
+  const sourceRequest = requests.at(-1)!.messages
+
+  const thread = await start('why?')
+  await until(async () => requests.at(-1)!.messages.length > sourceRequest.length)
+  await server.harness.waitForIdle(context)
+  const threadRequest = requests.at(-1)!.messages
+  expect(threadRequest.slice(0, sourceRequest.length)).toEqual(sourceRequest)
+  const own = `You are conversation #${thread}.`
+  expect(threadRequest.slice(sourceRequest.length).some((m) => m.content === own)).toBe(true)
+})
+
+it('a thread that compacted its own history is told its own number again', async () => {
+  const { server, requests, ultimate, start } = await fixture()
+  await post(server, `/api/conversations/${ultimate}/submit`, { text: 'plan the thing' })
+  await server.harness.waitForIdle(context)
+  const thread = await start('why?')
+  const own = `You are conversation #${thread}.`
+  await until(async () => requests.some((r) => r.messages.some((m) => m.content === own)))
+  await server.harness.waitForIdle(context)
+  await server.harness.commit(async (tx) => {
+    for (let n = 0; n < 8; n++)
+      await tx.appendEntry(thread, {
+        kind: 'pi.user',
+        model: [{ role: 'user', content: `Part ${n} ${'word '.repeat(4000)}`, timestamp: n }],
+      })
+  }, context)
+  const conversation = (await server.harness.conversation(thread, context))!
+  await server.harness.waitForTask(await conversation.compact(undefined, context), context)
+  await post(server, `/api/conversations/${thread}/submit`, { text: 'after compaction' })
+  await server.harness.waitForIdle(context)
+  expect(requests.at(-1)!.messages.some((m) => m.content === own)).toBe(true)
 })

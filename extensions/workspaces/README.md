@@ -77,7 +77,7 @@ below.
   concluding.
 - `discard {id}`: removes a clean checkout and keeps its branch until reuse.
 
-`WorkspacesApi` (`api.ts`) exposes the records (`get`, `create`, `ready`, `discard`, `release`) and `land(id)`, which
+`WorkspacesApi` (`api.ts`) exposes the records (`get`, `create`, `ready`, `discard`, `release`), `submit(id, divergence)`, which queues a clean, committed top-level worktree for the lander like `workspace submit`, and `land(id)`, which
 fast-forwards a worker's source to its clean tip for `subagent land`; it refuses moved or diverged targets and never
 rebases or pushes. When the project's lander runs checks or pushes, it also refuses the project's own checkout, which
 takes code only through `workspace submit`; a coordinator's worktree still takes its children's tips. Workspaces provides `conversations.release` and wants `workspaces.branches` (messages provides it):
@@ -101,7 +101,7 @@ submission ends, its steps and outcome move to the root document's `results` (th
 For each submission it:
 
 1. Resets its detached checkout (`<work home>/lander/<hash of source>`) to the target tip. With `lander.push` it fetches
-   the remote branch and merges it when ahead.
+   the remote branch and merges it when ahead, unless the submission already contains it.
 2. Merges the submitted tip; a conflict reports the conflicting paths. Setup then runs on the merged revision.
 3. Runs `lander.checks` in order. An entry is a check or an array of checks run concurrently; a check is a command or
    `{ "command": "pnpm test", "timeout": 180 }`. When `workspaces.check-cache` is provided (by `tester`), each check on a

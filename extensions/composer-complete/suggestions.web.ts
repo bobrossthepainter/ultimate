@@ -1,10 +1,7 @@
 import { matchRanges } from '@ui-sdk/core/text-match'
 import type { Accessor } from 'solid-js'
 import { createMemo } from 'solid-js'
-import { ROOT, useAllProvided, useConversations, useDocOf, useSystem } from '@/sdk/solid'
-import type { ConversationSummary } from '@/sdk/solid'
-import { hiddenConversationIds, useConcluded } from '../conversations/ui.solid.tsx'
-import { Unlisted } from '../sidebar/ui.solid.tsx'
+import { ROOT, useDocOf, useSystem } from '@/sdk/solid'
 import { StandingDoc } from '../subagents/ui.solid.tsx'
 import type { CompletionItem, CompletionTrigger } from './points.web.ts'
 
@@ -28,60 +25,13 @@ export function agentSuggestions(standing: Readonly<Record<string, number>>): Co
   }))
 }
 
-const shown = 50
-
-const lastActive = (row: ConversationSummary) => Math.max(row.inputAt ?? 0, row.answerAt ?? 0)
-
-const idRank = (row: ConversationSummary, needle: string) =>
-  String(row.id) === needle ? 2 : String(row.id).startsWith(needle) ? 1 : 0
-
-export function conversationSuggestions(
-  conversations: readonly ConversationSummary[],
-  query: string,
-): CompletionItem[] {
-  const needle = query.toLowerCase()
-  return conversations
-    .filter((row) => idRank(row, needle) || (row.title ?? '').toLowerCase().includes(needle))
-    .toSorted(
-      (a, b) =>
-        idRank(b, needle) - idRank(a, needle) || lastActive(b) - lastActive(a) || b.id - a.id,
-    )
-    .slice(0, shown)
-    .map((row) => ({
-      value: `#${row.id}`,
-      label: `${row.id}`,
-      title: row.title ?? row.label ?? 'conversation',
-      hint: `#${row.id}`,
-    }))
-}
-
 export function builtInTriggers(): Accessor<readonly CompletionTrigger[]> {
   const system = useSystem()
   const standing = useDocOf(() => ROOT, StandingDoc)
-  const reachable = useReachable(() => standing()?.ultimate)
   return createMemo(() => [
     { char: '/', at: 'start', items: skillSuggestions(system()?.skills ?? []) },
     { char: '@', items: agentSuggestions(standing() ?? {}) },
-    { char: '#', items: (query: string) => conversationSuggestions(reachable(), query) },
   ])
-}
-
-function useReachable(ultimate: () => number | undefined) {
-  const conversations = useConversations()
-  const concluded = useConcluded()
-  const unlisted = useAllProvided(Unlisted, ultimate)
-  return createMemo(() => {
-    const hidden = hiddenConversationIds(conversations(), concluded())
-    const skipped = new Set(unlisted().flatMap((set) => [...set]))
-    return conversations().filter(
-      (row) =>
-        row.id === ultimate() ||
-        (row.branchOf !== undefined &&
-          row.parentConversationId === undefined &&
-          !hidden.has(row.id) &&
-          !skipped.has(row.id)),
-    )
-  })
 }
 
 export function mergeTriggers(provided: readonly (readonly CompletionTrigger[])[]) {

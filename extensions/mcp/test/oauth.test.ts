@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { expect, it } from 'vitest'
-import { createTestExtensionHost, removeTemp, temp, until } from '../../../test/helpers.ts'
+import { apis, createTestExtensionHost, removeTemp, temp, until } from '../../../test/helpers.ts'
 import { writeSecret } from '../../secrets/store.ts'
 import type { McpServerStatus } from '../refs.ts'
 import mcp, { actions } from '../server.ts'
@@ -82,6 +82,7 @@ it('signs in through Pi, refreshes a grant, asks again after revocation and sign
   })
   await writeSecret(root, 'CLIENT_SECRET', 'private')
   const host = createTestExtensionHost({
+    ...apis(),
     userHome: root,
     projectRoot: root,
     system: () => ({ access: { origins: [origin] } }),

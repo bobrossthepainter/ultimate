@@ -14,7 +14,10 @@ Declared in `points.web.ts`, so optional extensions add to the sidebar without i
 - `sidebar.preview-up`: whether a branch has a preview running (instance provides it), shown as `preview up`.
 
 It renders the `sidebar.top` slot. Rows open conversations through `shell.switchConversation`, which brings the Agent surface back from
-another surface such as lineage's Memory.
+another surface such as lineage's Memory. `⌘`-clicking (Ctrl-clicking on Linux/Windows) a sidebar row inserts its
+reference (`#<id>`, `@<name>` for standing agents, or `#<from>/<entry>` for a landed row) into the active composer and
+focuses it without switching conversations. Typing `#` in the composer opens a reference picker for @ultimate and live branch
+coordinators, running first. The current conversation appears only for an ID prefix (`ReferencePicker`, a `composer` renderer).
 
 ## Sections
 

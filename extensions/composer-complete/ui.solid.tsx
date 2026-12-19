@@ -2,7 +2,7 @@
 
 /**
  * Triggers the composer's suggestion list offers, from every provider in discovery order: `composer-complete` provides
- * `/` skills, `@` standing agents and `#` conversations this way. A trigger opens on its `char` at the start of the
+ * `/` skills and `@` standing agents this way. A trigger opens on its `char` at the start of the
  * message (`at: 'start'`) or after a space (`'word'`, the default). Its `items` are a list the menu filters by `label`
  * and `keywords`, or a function of the text typed after `char` that returns them already filtered and ordered; keep it
  * synchronous and cheap, it runs as the user types and when Enter or Tab picks before the list caught up. Choosing an

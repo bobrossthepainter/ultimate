@@ -18,7 +18,7 @@ so branches adding divergences in parallel do not edit the same lines.
   `crypto.randomUUID`, missing on plain-HTTP LAN pages; on upstream's Diff tab since the 2026-12-11 merge removed
   Review),
   `test/e2e/supervisor-*` (since the 2026-11-28 merge `launch`/`fixture` take `{ args, prepare }`, upstream's
-  `prepare` beside the fork's flags)
+  `prepare` beside the fork's flags). The 2026-12-19 merge keeps the LAN-safe comment IDs on the grouped Diff tab.
 - Why: `--host`/`--allowed-origin` for private-network access (since the 2026-11-24 merge listed in upstream's
   `--help` usage), `--proxy-origin` for a loopback TLS reverse proxy (HTTP
   and SSE; no HMR socket)
@@ -123,7 +123,11 @@ so branches adding divergences in parallel do not edit the same lines.
   `rewriteTree` and `addCheckout` keep `exec.git` with upstream's slow timeout, and `extensions/review/diff.ts` takes
   upstream's `inWorkTree` early return before its routed `exec.git`; second 2026-12-05 merge: upstream's `antigravity` tool now delegates through `acp` sessions instead of spawning `agy -p`, so the fork's local `spawnGroup` there is gone and `extensions/antigravity/` leaves the host-local allowlist; 2026-12-07 merge: `server/extensions.ts` `close()` keeps running every facet's cleanups before any dispose, under upstream's new teardown step names; 2026-12-08 merge: upstream's isolated-start refusal in `extensions/subagents/server.ts` checks `isolatable` through `exec.git`; 2026-12-09 merge: upstream's `checkoutIn` in `extensions/tester/server.ts` (a `cd <checkout> &&` test command) reads `git rev-parse --show-toplevel` through `exec.run`; 2026-12-10 merge: upstream's `ignoring(isExitCode(1))` and `inWorkTree` guards are kept on the routed `exec.git` calls (`lib/git.ts` `isolatable`, `extensions/review/`, `extensions/workspaces/workspaces.ts`, `extensions/lineage/`, `extensions/coding-tools/server.ts`, `extensions/prompt/server.ts`), and `extensions/acp/` leaves the host-local allowlist with the folder; 2026-12-11 merge (v2): review, info, lineage catch-up/rewind and onboarding's git setup are gone upstream, so their routed calls went with them; upstream's new `extensions/diff/` reads its diffs through `exec.run`/`exec.git` and a historic image through `exec.start` (binary stdout), `extensions/tester/` routes upstream's check-cache `cleanHead` and `contains` through `exec.git`, `contains` in `lib/git.ts` takes the `Git` to run like `isolatable`, `listWorktrees` in `extensions/workspaces/tree.ts` takes the `ExecService` (and the fork's own lander `contains` is gone), the lander's `runCheck`, `landerCheckout`, `mergeIntoIntegration` and push go through `exec`, and the project-level `.ultimate/extensions/diff-scan` tool diffs through `host.need(Exec).git`; host-local and allowlisted: `extensions/launcher/` (starts Ultimate supervisors and `git clone`/`init`s new project folders on this machine) and `lib/packages.ts` (the lander's `pnpm install` into Ultimate's own clone); the Info panel's Execution section went with `extensions/info/`, so where a conversation's commands run is read through exec's `target` action only)
   The 2026-12-18 merge routes the worktree's new `rev-parse --verify --quiet <target>@{upstream}` through
-  `exec.git` too, beside the routed `rev-list` calls counting unlanded work and checking remote branches.
+  `exec.git` too, beside the routed `rev-list` calls counting unlanded work and checking remote branches. The 2026-12-19 merge
+  uses `exec.git` for the lander's new submission-tip containment check and `exec.start` for `runGroup` with
+  upstream's run marker and `unset NODE_ENV` in the check shell. The marker travels through `start` with the
+  environment; upstream's Linux `/proc` cleanup covers the host, not a separate SSH machine. No new host-local
+  spawn or allowlist entry. `no-unrouted-exec` also matches the new `@ultimate/lib/` names.
 - Why: Core-tier service running project and worktree commands where their directory lives; `exec.protocol` point for
   remote targets (pod-local proof). The give-back set includes 21b7d4cc: each protocol's `describe` and exec's
   `target` action, so the Info panel shows where a conversation's commands run. Extension actions' `ctx.exec` runs
@@ -134,7 +138,8 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/check-extensions/`, `test/e2e/check-extensions.test.ts`, `docs/extensions/places.md` +
   `docs/extensions/example-app.md` (checking other projects' extensions), `docs/extensions/actions.md` (stale
-  fail-closed `ctx.exec` text removed), `skills/write-extension/`
+  fail-closed `ctx.exec` text removed), `skills/write-extension/`. The 2026-12-19 merge keeps the tool beside upstream's `@ultimate/`
+  public imports and the shell checker's private-import diagnostics.
 - Why: `check_extensions` tool: format, lint and type-check any project's `.ultimate/extensions/` with the clone's
   config from Ultimate's own process. Upstream's `scripts/check-extension.ts` (2026-11-23 merge) only type-checks from
   a shell; Robert kept ours (card 633), and `places.md` names both
@@ -154,7 +159,8 @@ so branches adding divergences in parallel do not edit the same lines.
   fire), `shared/extension-api.ts` (`defaultOff`), `test/lifecycle.test.ts`. Upstream's v2 automations (2026-12-11
   merge) only wake on schedules, events and context thresholds, with no scripts and no `idleFor`, so `scripts` left the
   state and the action reports only schedules besides Pi's sleeps; the `ultimate-k8s` operator's `scripts` check reads
-  an absent field
+  an absent field. The 2026-12-19 merge keeps `wakes` alongside prompt automations; upstream's v2 filter
+  removes legacy string prompts, not the new prompt objects.
 - Why: Off-by-default `state` action: whether anything runs and when the instance must wake, for an operator that
   scales idle instances to zero
 - Upstream: candidate
@@ -279,7 +285,9 @@ so branches adding divergences in parallel do not edit the same lines.
 - Follow-up: keep `extensions/keep-warm/` identical to the PR branch `give-back/cache-warming`: a fix goes into the
   PR branch first, then here. If upstream merges #410, the divergence ends. If upstream changes keep-warm
   meanwhile, resolve towards #410 and update the PR. Its screenshots live on the fork's `pr-assets/keep-warm`
-  branch, which must stay
+  branch, which must stay. The 2026-12-19 merge keeps the fork's per-agent warmer unchanged, not upstream's
+  `keep-warm.schedule`/`renew`. Follow up on #410: compare renewal after terminating tools and the 2× one-hour
+  write price (upstream #807) with our scheduling and `cacheWrite1h` accounting.
 
 ### Projects rail over Caddy
 
@@ -406,7 +414,9 @@ so branches adding divergences in parallel do not edit the same lines.
   `extensions/coding-tools/` (commit-logs, background logs; background shell prints its own pid as the pgid),
   `extensions/instance/server.ts`, `scripts/reset.ts`, `test/e2e/ssh-exec.test.ts`, docs. Since the 2026-12-18 merge
   `extensions/attachments/` reads native audio from `workHome`, and `extensions/showme/` checks uploaded clips
-  against `workHome/attachments` while browser recordings stay under `home/recordings`
+  against `workHome/attachments` while browser recordings stay under `home/recordings`. In the 2026-12-19 merge
+  `watch_video` moved to `extensions/video/` (required by ShowMe); both use `lib/watchable.ts` with the same
+  two roots and symlink checks. Upload pieces, cancellation and startup cleanup all use `workHome`.
 - Why: D5 of the execution-location decisions: files the execution environment must see at the same path live in an
   environment-owned folder, so remote-ssh's sync can cover it; SQLite, secrets and locks stay host-only. Background
   `bash` on an ssh-exec target logged to the host's home and named the local `ssh`'s pgid in its kill hint
@@ -439,8 +449,12 @@ so branches adding divergences in parallel do not edit the same lines.
   upstream's threads switch with a Tab shortcut that ui-sdk's shortcuts skip once the menu prevented the key, and
   `#` lists @ultimate plus in-flight branches without the roots filter (v2 has no roots; threads are `Unlisted`).
   Upstream's 2026.12.1 SDK no longer streams the root before selection; `ComposerCompletion` stays exported from
-  both SDK entry points, alongside `FirstRunSetup` since the 2026-12-18 merge
-- Why: `/` suggests skills (`/skill:<name>`), `@` standing agents and `#` conversations at the caret in the composer;
+  both SDK entry points, alongside `FirstRunSetup` since the 2026-12-18 merge. The 2026-12-19 merge removes the
+  fork's `#` trigger in favour of upstream's `extensions/sidebar/reference-picker.solid.tsx` with the fork's filter
+  and test: only @ultimate and live branch coordinators. Upstream ranks working conversations first, omits the
+  current conversation unless its ID prefix matches, inserts `@ultimate` or `#<id>`, and supports Ctrl/⌘-click
+  on sidebar rows independently of the filter.
+- Why: `/` suggests skills (`/skill:<name>`), `@` standing agents at the caret in the composer;
   other extensions add triggers or items through `CompletionTriggers`
 - Upstream: candidate (refined on fork draft PR #3 `review/composer-complete`; squashed on `give-back/composer-complete`;
   the upstream PR awaits the user's go)
@@ -458,7 +472,8 @@ so branches adding divergences in parallel do not edit the same lines.
   read-aloud's own message reading (`read`, `stop`), which one added export in `extensions/read-aloud/ui.solid.tsx`
   makes reachable. `extensions/read-aloud/speech.web.ts` and its test cover resuming at the current word or
   paused audio position; `extensions/dictation/ui.solid.tsx`, which upstream deleted as unused in the 2026-12-13 merge,
-  stays as a short contract exporting only `capture`, `base64` and the `Recorded`, `Sink` and `Take` types; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both.
+  stays as a short contract exporting only `capture`, `base64` and the `Recorded`, `Sink` and `Take` types; `test/e2e/disable-each.test.ts` lists it in `keptOff` under both. The 2026-12-19 merge
+  adds upstream's OpenAI voice socket retry without changing `read`, `stop`, resume or the `holdBundleSwitch` exports.
 - Why: v2 removed `voice-live` and side chat's voice turns, which were the user's keyboard-less loop on an iPad. Talk
   with pauses, hand over by voice ("your turn"), hear the answer, talk again. Replaces card 825's side-chat step 1
 - Upstream: candidate (a give-back PR needs the user's go)
@@ -467,7 +482,9 @@ so branches adding divergences in parallel do not edit the same lines.
 
 - Touches: `extensions/coding-tools/` (Bash `server` option, background registrations, launch identity and cleanup),
   `extensions/lifecycle/` (`state.active`), `test/e2e/ssh-exec.test.ts` (launch identity). The 2026-12-18 merge
-  keeps `serverHint` alongside upstream's new refusal to kill PIDs from a lookup
+  keeps `serverHint` alongside upstream's new refusal to kill PIDs from a lookup. The 2026-12-19 merge keeps the
+  launch identity and `server` option alongside the new interruption hint; `runGroup` markers are for checks,
+  not a replacement for the background job registry.
 - Why: Background builds have no durable task, so an idle shutdown could kill them. Count them until they end,
   except explicit servers. Distinguish host launches even when a container reuses the PID so stale groups cannot
   keep an instance awake after restart.
@@ -476,8 +493,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Private project secret requests
 
 - Touches: `extensions/secret-request/` including its `@ultimate` tool overlay, and the fork's tool list assertion in
-  `test/ultimate.test.ts`. Since the 2026-12-18 merge the fixture includes `request_secrets` but omits upstream's
-  `watch_video` (ShowMe is off there) alongside Plannotator and Lavish; all three remain in `agents/ultimate.md`
+  `test/ultimate.test.ts`. The fixture includes `request_secrets` but omits upstream's
+  `watch_video` (`video` is off there after the 2026-12-19 split from ShowMe) alongside Plannotator and Lavish; all three remain in `agents/ultimate.md`
 - Why: Collect project credentials in a masked conversation and Inbox card, write them to the persistent project's
   ignored dotenv file and send only a receipt to the agent. Ultimate's global keys stay in Settings.
 - Upstream: candidate (the destination check uses this fork's shared-files Exec routing)
@@ -485,7 +502,8 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Direct links in the projects rail
 
 - Touches: `extensions/projects/` (user settings, cached summary reads, rail and picker, tests and docs),
-  `extensions/launcher/rail.solid.tsx` (refetch the same rail list after stopping a project)
+  `extensions/launcher/rail.solid.tsx` (refetch the same rail list after stopping a project). The 2026-12-19 merge
+  keeps `projects.direct` and the `/_ultimate/rail` poll; upstream only changes touch-keyboard focus in the picker.
 - Why: Link instances at independent HTTPS origins and show their waiting and working indicators without
   waking them through machine discovery, status actions or other consumers of `remotes`.
 - Upstream: candidate
@@ -501,7 +519,9 @@ so branches adding divergences in parallel do not edit the same lines.
 ### MCP OAuth sign-in
 
 - Touches: `extensions/mcp/` (server, credential store, sign-in actions, shared server row, return dialog and tests).
-  The 2026-12-18 merge adds upstream's required-argument check before a tool call, not a second sign-in flow
+  The 2026-12-18 merge adds upstream's required-argument check before a tool call, not a second sign-in flow. The 2026-12-19 merge
+  shares upstream's `McpApi.call` implementation between extensions and the tool, including OAuth sign-in hints
+  and revoked-grant handling, with one sealed trace and redaction of resolved secrets and OAuth tokens in returned text.
 - Why: Use Pi’s MCP OAuth client with automatic HTTPS return on remote browsers and loopback or paste locally,
   without changing Ultimate’s request admission or requiring manually supplied tokens
 - Upstream: candidate
