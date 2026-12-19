@@ -59,7 +59,7 @@ export function Cwd() {
   const workspaces = useDocOf(() => ROOT, WorkspacesDoc)
   const workspace = () => workspaces()?.items[String(conversation().id)]
   return (
-    <Show when={system()}>
+    <Show when={!conversation().agent.cwd?.startsWith('/.ultimate-ssh/') && system()}>
       {(info) => {
         const cwd = () => conversation().agent.cwd ?? info().execution.defaultCwd
         const inRepo = () => !workspace() && cwd() === info().code.ultimateRoot

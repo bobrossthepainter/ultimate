@@ -99,3 +99,38 @@ export default async function sshExec(host: ExtensionHost) {
   })
   return { name: 'ssh-exec' }
 }
+
+import { configure } from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import type { ActionContext } from '../../server/actions.ts'
+import { hostDefault } from '../../lib/agents.ts'
+
+const sample = [
+  { id: 'build-box', root: '/srv/app', address: 'dev@build.example.org:22' },
+  { id: 'dev-container', root: '/workspace', address: 'dev@localhost:2222' },
+  { id: 'staging', root: '/srv/app', address: 'dev@staging.example.org:22' },
+]
+export const actions = {
+  locations: () => sample,
+  async open(args: unknown, { host }: ActionContext) {
+    const { id, fingerprint } = args as { id: string; fingerprint?: string }
+    const item = sample.find((entry) => entry.id === id)
+    if (!item) throw new Error('Choose a location')
+    if (id === 'staging') throw new Error('Host key changed. Verify the key before reconnecting.')
+    if (id === 'build-box' && !fingerprint)
+      return { fingerprint: 'SHA256:PzX7cB93L/bKLznOD3SwCay6XIDa3kAqCFm2n09RMOs' }
+    const agent = await hostDefault(host)
+    const conversation = await host.harness().commit(async (tx) => {
+      const created = await tx.createConversation({ ownership: { kind: 'ownerless' } })
+      await configure(tx, created.id, {
+        ...agent,
+        cwd: `/.ultimate-ssh/${id}/preview${item.root}`,
+        tools: [],
+      })
+      ;(await tx.doc(host.metadata, created.id)).title = `${id} · Preview only`
+      return created.id
+    }, context)
+    host.harness().resume()
+    return { conversation }
+  },
+}
