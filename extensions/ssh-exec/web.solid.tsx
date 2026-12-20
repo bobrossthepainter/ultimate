@@ -1,5 +1,7 @@
-import { ChevronRight, Server } from '@lucide/solid'
+import { ArrowUp, ChevronDown, ChevronRight, Folder, Server } from '@lucide/solid'
 import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js'
+import { Input } from '@/components/ui/input.solid.tsx'
+import { Form } from '@/components/ui/form.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
 import {
   Dialog,
@@ -57,8 +59,113 @@ function Destination(props: { location: Location }) {
   )
 }
 
+function Folders(props: { id: string; initial: string; back?: () => void; close: () => void }) {
+  const [selected, setSelected] = createSignal('')
+  const [draft, setDraft] = createSignal<string>()
+  const [result, setResult] = createSignal<string>()
+  const root = () => props.initial
+  const folder = () => selected() || root()
+  const path = () => draft() ?? folder()
+  const samples = ['', '/docs', '/services', '/services/api', '/services/web', '/tools']
+  const children = () =>
+    samples.map((s) => root() + s).filter((p) => p.slice(0, p.lastIndexOf('/')) === folder())
+  function browse(next: string) {
+    const absolute = next.startsWith('/') ? next : `${root()}/${next}`
+    if (!samples.some((s) => root() + s === absolute)) {
+      setResult(`Choose an existing folder in ${root()}.`)
+      return
+    }
+    setResult(undefined)
+    setDraft(undefined)
+    setSelected(absolute)
+  }
+  return (
+    <>
+      <div class="space-y-1 pr-5">
+        <DialogTitle class="text-base">New conversation on {props.id}</DialogTitle>
+        <DialogDescription>
+          Choose a working folder. Existing conversations stay where they are.
+        </DialogDescription>
+      </div>
+      <div class="space-y-2">
+        <Form class="flex items-center gap-2">
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label="Parent folder"
+            disabled={folder() === root()}
+            onClick={() => browse(folder().slice(0, folder().lastIndexOf('/')))}
+          >
+            <ArrowUp aria-hidden="true" />
+          </Button>
+          <Input
+            aria-label="Remote folder path"
+            class="h-8"
+            value={path()}
+            onValueChange={(value) => {
+              setResult(undefined)
+              setDraft(value)
+            }}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={!path() || path() === folder()}
+            onClick={() => browse(path())}
+          >
+            Go
+          </Button>
+        </Form>
+        <div class="max-h-[35dvh] min-h-32 overflow-y-auto rounded-md border p-1">
+          <For
+            each={children()}
+            fallback={<p class="py-10 text-center text-xs text-muted-foreground">No subfolders</p>}
+          >
+            {(child) => (
+              <Button
+                class="w-full justify-start font-normal"
+                variant="ghost"
+                onClick={() => browse(child)}
+              >
+                <Folder class="text-muted-foreground" aria-hidden="true" />
+                <span class="min-w-0 truncate">{child.slice(child.lastIndexOf('/') + 1)}</span>
+                <ChevronRight class="ml-auto text-muted-foreground" aria-hidden="true" />
+              </Button>
+            )}
+          </For>
+        </div>
+      </div>
+      <div class="space-y-3">
+        <output class="block text-xs wrap-anywhere text-muted-foreground">
+          {result() ?? 'Preview · Sample folders only'}
+        </output>
+        <div class="flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => (props.back ? props.back() : props.close())}
+          >
+            {props.back ? 'Back' : 'Cancel'}
+          </Button>
+          <Button
+            size="sm"
+            disabled={path() !== folder()}
+            onClick={() =>
+              setResult(`Preview · A new conversation would start in ${folder()} on ${props.id}.`)
+            }
+          >
+            Start conversation
+          </Button>
+        </div>
+      </div>
+    </>
+  )
+}
+
 function Picker(props: { close: () => void }) {
   const locations = useAction(LocationsAction, null, { conversation: ROOT })
+  const [choosing, setChoosing] = createSignal<Location>()
   const [verify, setVerify] = createSignal<{ location: Location; fingerprint: string }>()
   const [busy, setBusy] = createSignal(false)
   const [failure, setFailure] = createSignal<string>()
@@ -91,81 +198,109 @@ function Picker(props: { close: () => void }) {
   }
 
   return (
-    <>
-      <DialogTitle class="pr-6 text-base">
-        {verify() ? 'Verify SSH host key' : 'Choose a remote folder'}
-      </DialogTitle>
-      <Show
-        when={verify()}
-        fallback={
-          <div class="-mx-2">
-            <For
-              each={locations.data()}
-              fallback={
-                <p class="px-2 text-muted-foreground">
-                  {locations.error()?.message ??
-                    (locations.loading()
-                      ? 'Loading locations…'
-                      : 'No remote locations configured.')}
-                </p>
-              }
-            >
-              {(location) => (
-                <Button
-                  class="h-auto w-full p-2 whitespace-normal motion-safe:data-pending:animate-pulse"
-                  disabled={busy()}
-                  onClick={(_, { source }) => open(location, source)}
-                  variant="ghost"
+    <Show
+      when={choosing()}
+      fallback={
+        <>
+          <DialogTitle class="pr-6 text-base">
+            {verify() ? 'Verify SSH host key' : 'New remote conversation'}
+          </DialogTitle>
+          <Show
+            when={verify()}
+            fallback={
+              <div class="-mx-2">
+                <For
+                  each={locations.data()}
+                  fallback={
+                    <p class="px-2 text-muted-foreground">
+                      {locations.error()?.message ??
+                        (locations.loading()
+                          ? 'Loading locations…'
+                          : 'No remote locations configured.')}
+                    </p>
+                  }
                 >
-                  <Destination location={location} />
-                  <ChevronRight class="text-muted-foreground" aria-hidden="true" />
-                </Button>
-              )}
-            </For>
-          </div>
-        }
-      >
-        {(key) => {
-          let cancel: HTMLElement | undefined
-          onSettled(() => cancel?.focus())
-          return (
-            <>
-              <Destination location={key().location} />
-              <DialogDescription>
-                Compare this fingerprint with the one from the machine’s console or administrator.
-                Cancel unless they match exactly.
-              </DialogDescription>
-              <code class="rounded-md bg-muted p-3 text-xs break-all select-all">
-                {key().fingerprint}
-              </code>
-              <div class="flex justify-end gap-2">
-                <Button
-                  variant="ghost"
-                  onClick={props.close}
-                  ref={(button) => {
-                    cancel = button
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  data-agent-confirm={`Trusts the SSH host key for ${key().location.address}`}
-                  onClick={(_, { source }) => open(key().location, source, key().fingerprint)}
-                  variant="outline"
-                >
-                  Trust and open
-                </Button>
+                  {(location) => (
+                    <div class="flex items-center gap-1">
+                      <Button
+                        class="h-auto min-w-0 flex-1 p-2 whitespace-normal motion-safe:data-pending:animate-pulse"
+                        disabled={busy()}
+                        onClick={(_, { source }) => open(location, source)}
+                        variant="ghost"
+                      >
+                        <Destination location={location} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Choose folder on ${location.id}`}
+                        disabled={busy()}
+                        onClick={() => {
+                          setChoosing(location)
+                          setFailure(undefined)
+                        }}
+                      >
+                        <Folder aria-hidden="true" />
+                        Choose folder…
+                      </Button>
+                    </div>
+                  )}
+                </For>
               </div>
-            </>
-          )
-        }}
-      </Show>
-      <Show when={failure()}>
-        <p role="alert" class="text-error wrap-anywhere">
-          {failure()}
-        </p>
-      </Show>
-    </>
+            }
+          >
+            {(key) => {
+              let cancel: HTMLElement | undefined
+              onSettled(() => cancel?.focus())
+              return (
+                <>
+                  <Destination location={key().location} />
+                  <DialogDescription>
+                    Compare this fingerprint with the one from the machine’s console or
+                    administrator. Cancel unless they match exactly.
+                  </DialogDescription>
+                  <code class="rounded-md bg-muted p-3 text-xs break-all select-all">
+                    {key().fingerprint}
+                  </code>
+                  <div class="flex justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      onClick={props.close}
+                      ref={(button) => {
+                        cancel = button
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      data-agent-confirm={`Trusts the SSH host key for ${key().location.address}`}
+                      onClick={(_, { source }) => open(key().location, source, key().fingerprint)}
+                      variant="outline"
+                    >
+                      Trust and open
+                    </Button>
+                  </div>
+                </>
+              )
+            }}
+          </Show>
+          <Show when={failure()}>
+            <p role="alert" class="text-error wrap-anywhere">
+              {failure()}
+            </p>
+          </Show>
+        </>
+      }
+    >
+      {(item) => (
+        <Folders
+          id={item().id}
+          initial={item().root}
+          close={props.close}
+          back={() => setChoosing(undefined)}
+        />
+      )}
+    </Show>
   )
 }
 
@@ -188,14 +323,31 @@ function useRemote() {
 }
 
 function RemoteLabel() {
+  const [choose, setChoose] = createSignal(false)
   const remote = useRemote()
   return (
     <Show when={remote()}>
       {(match) => (
-        <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs wrap-anywhere">
-          <span class="font-semibold text-brand">SSH {match()[1]}</span>
-          <span>{match()[2]}</span>
-        </div>
+        <>
+          <Button
+            size={null}
+            variant="ghost"
+            class="h-auto min-w-0 flex-wrap justify-start gap-x-2 gap-y-0 whitespace-normal text-left text-xs font-normal wrap-anywhere"
+            aria-label={`New conversation on ${match()[1]} in another folder`}
+            onClick={() => setChoose(true)}
+          >
+            <span class="font-semibold text-brand">SSH {match()[1]}</span>
+            <span>{match()[2]}</span>
+            <ChevronDown class="size-3 text-muted-foreground" aria-hidden="true" />
+          </Button>
+          <Dialog open={choose()} onOpenChange={setChoose}>
+            <DialogContent class="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-md">
+              <Show when={choose()}>
+                <Folders id={match()[1]} initial={match()[2]} close={() => setChoose(false)} />
+              </Show>
+            </DialogContent>
+          </Dialog>
+        </>
       )}
     </Show>
   )
