@@ -76,7 +76,7 @@ export const refusal = (owner: { pid: number; port?: number }, command = 'pnpm r
   new Error(
     `Ultimate is running here (pid ${owner.pid}${owner.port ? `, http://127.0.0.1:${owner.port}` : ''}). Stop it first:\n` +
       `  systemctl --user stop ultimate        # the project service\n` +
-      `  launchctl bootout gui/$(id -u)/com.ultimate.app   # on macOS\n` +
+      `  launchctl bootout gui/$(id -u)/com.ultimate.app.PROJECT-ID   # on macOS, use the label from ~/Library/LaunchAgents/\n` +
       `or Ctrl+C the terminal running it, then run ${command} again.`,
   )
 

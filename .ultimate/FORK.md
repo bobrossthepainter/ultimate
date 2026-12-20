@@ -70,10 +70,11 @@ so branches adding divergences in parallel do not edit the same lines.
 
 ### Per-project services
 
-- Touches: `scripts/setup-machine.ts`, `bin/ultimate.ts` (exit 3), `docs/running.md`, `test/setup-machine.test.ts`,
+- Touches: `scripts/setup-machine.ts`, `scripts/reset.ts`, `bin/ultimate.ts` (exit 3), `docs/running.md`, `test/setup-machine.test.ts`,
   `test/e2e/supervisor-process.test.ts`
 - Why: `ultimate@<home>.service` template per project with a fixed port in `<home>/service.env`, migrating
-  `ultimate.service`; no retry loop
+  `ultimate.service`; no retry loop. On macOS, one LaunchAgent per project and optionally an independent
+  autossh forward per HTTPS port (see `.ultimate/mac-satellite.md`).
 - Upstream: candidate
 
 ### Service buttons in Hosting
