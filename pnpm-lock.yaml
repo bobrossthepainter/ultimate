@@ -36,6 +36,9 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.10.0
         version: 1.10.0(patch_hash=f64c785f7edb25d8ff37b2432a80d465629a33e308f88bcbc92e0f0db92acb6e)(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.22.0)
+      '@earendil-works/pi-env':
+        specifier: 1.10.0
+        version: 1.10.0(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.22.0)
       '@earendil-works/pi-mcp':
         specifier: 1.10.0
         version: 1.10.0
@@ -411,6 +414,10 @@ packages:
 
   '@earendil-works/pi-durable@1.10.0':
     resolution: {integrity: sha512-CrKWDomWRsxL+ees2uGbxNr31buKq+Pe1e4+dXMUwuH+MJfWloUQ+hB4Kb4ZmiclHG8UJYWBnwn25bV8mJA3bQ==}
+    engines: {node: '>=22.19.0'}
+
+  '@earendil-works/pi-env@1.10.0':
+    resolution: {integrity: sha512-fAcnNifV7dR/glxukumXCOtFKEjKH2+ToX66oCZwwZypAuZ9eekLTJnxw5wVOkTN3zk83s2uqRLSoVLJvPV59w==}
     engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-images@0.1.1':
@@ -3986,6 +3993,25 @@ snapshots:
       '@earendil-works/pi-telemetry': 1.10.0
       '@silvia-odwyer/photon': 0.3.3
       diff: 8.0.4
+    transitivePeerDependencies:
+      - '@modelcontextprotocol/sdk'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - esbuild
+      - google-auth-library
+      - kerberos
+      - react
+      - supports-color
+      - undici
+      - utf-8-validate
+      - ws
+      - zod
+
+  '@earendil-works/pi-env@1.10.0(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.22.0)':
+    dependencies:
+      '@earendil-works/chord': 1.10.0(patch_hash=0a84e0316a4ce02b090b6c94540148771592890bc6f0869d75243fa34e5d3f25)(esbuild@0.28.2)(ws@8.22.0)
+      '@earendil-works/pi-durable': 1.10.0(patch_hash=f64c785f7edb25d8ff37b2432a80d465629a33e308f88bcbc92e0f0db92acb6e)(@smithy/signature-v4@5.7.4)(esbuild@0.28.2)(google-auth-library@10.9.1)(undici@8.10.2)(ws@8.22.0)
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
       - '@smithy/hash-node'
