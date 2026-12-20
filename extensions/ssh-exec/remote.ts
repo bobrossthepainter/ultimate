@@ -12,13 +12,16 @@ import {
 } from '@earendil-works/pi-env'
 import { hash, randomUUID } from 'node:crypto'
 import { link, lstat, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { ignoring, isMissing } from '../../lib/errors.shared.ts'
 import type { ExecTarget, ExecTargets } from '../exec/api.ts'
 import type { Location } from './refs.ts'
 import { address, type RemoteTarget } from './ssh.ts'
 
 const digest = (...parts: (string | number)[]) => hash('sha256', JSON.stringify(parts)).slice(0, 32)
+
+const under = (path: string, root: string) =>
+  path === root || path.startsWith(posix.join(root, '/'))
 
 async function verify(ssh: SshTarget, signal: AbortSignal | undefined, trust?: string) {
   const { knownHostsFile, host } = ssh
@@ -77,7 +80,8 @@ export function remoteLocations(userHome: string, targets: RemoteTarget[]) {
   const entries = targets.map((target) => {
     const { id, root, user, host, port, identityFile } = target
     const machine = digest(host.toLowerCase(), port)
-    const route = `${sshRoot}/${id}/${digest(user, host, port)}${root}`
+    const prefix = `${sshRoot}/${id}/${digest(user, host, port, root)}`
+    const route = prefix + root
     const ssh: SshTarget = {
       host,
       user,
@@ -98,44 +102,75 @@ export function remoteLocations(userHome: string, targets: RemoteTarget[]) {
       protocol: 'ssh',
       config: { install },
     }
-    return { env, location, routed, ssh }
+    return { env, location, routed, ssh, prefix }
   })
-  const byRoute = new Map(entries.map((entry) => [entry.env.id, entry]))
+  function byRoute(route: string) {
+    return entries.find(
+      ({ routed }) =>
+        route === routed.root ||
+        (under(route, routed.root) && posix.resolve(route) === route && !/\p{Cc}/u.test(route)),
+    )
+  }
+  function resolve(route: string) {
+    const entry = byRoute(route)
+    if (!entry || entry.env.id === route) return entry?.env
+    return new RemoteExecutionEnv({
+      id: route,
+      cwd: route.slice(entry.prefix.length),
+      connection: entry.env.connection,
+    })
+  }
   const routed = entries.map((entry) => entry.routed)
   const protocol: ExecTargets = {
     targets: () => routed,
     run: async () => refuse(),
     start: refuse,
-    env: (_target, cwd) => byRoute.get(cwd)!.env,
-    describe: (target) => byRoute.get(target.root)!.location.address,
+    env: (_target, cwd) => resolve(cwd)!,
+    describe: (target) => byRoute(target.root)!.location.address,
   }
   return {
     protocol,
     locations: entries.map((entry) => entry.location),
-    resolve: (route: string) => byRoute.get(route)?.env,
+    resolve,
     async open(
       location: string,
       signal: AbortSignal | undefined,
       trust?: string,
+      folder?: string,
     ): Promise<{ route: string } | { fingerprint: string }> {
-      const entry = byRoute.get(location) ?? entries.find((item) => item.location.id === location)
+      const entry = byRoute(location) ?? entries.find((item) => item.location.id === location)
       if (!entry)
         throw new Error(
           'Choose a configured SSH location or restore it in ~/.ultimate/settings.json.',
         )
-      const { env, ssh } = entry
+      const { env, ssh, prefix } = entry
+      const root = entry.location.root
+      const requested =
+        folder ?? (location === entry.location.id ? root : location.slice(prefix.length))
+      const cwd = posix.resolve(root, requested)
+      const outside = () => new Error(`Choose a folder inside ${root} without control characters.`)
+      if (/\p{Cc}/u.test(requested) || !under(cwd, root)) throw outside()
       const confirmation = await verify(ssh, signal, trust)
       if (confirmation) return confirmation
       const context = signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT
-      const check = await env.exec(['sh', '-c', 'test -r . && test -x .'], undefined, context)
-      signal?.throwIfAborted()
-      if (!check.ok || check.value.exitCode !== 0) {
-        const reason = check.ok ? 'permission denied' : check.error.message
-        throw new Error(
-          `Cannot open ${env.cwd} on ${entry.location.address}: ${reason}. Check SSH access and the remote folder.`,
+      const failed = (reason: string) =>
+        new Error(
+          `Cannot open ${cwd} on ${entry.location.address}: ${reason}. Check SSH access and choose an existing readable directory.`,
         )
+      const canonical = async (path: string) => {
+        const result = await env.canonicalPath(path, context)
+        signal?.throwIfAborted()
+        if (!result.ok) throw failed(result.error.message)
+        if (/\p{Cc}/u.test(result.value)) throw outside()
+        return result.value
       }
-      return { route: env.id }
+      const realRoot = await canonical(root)
+      if (cwd !== root && !under(await canonical(cwd), realRoot)) throw outside()
+      const check = await env.exec(['sh', '-c', 'test -r . && test -x .'], { cwd }, context)
+      signal?.throwIfAborted()
+      if (!check.ok || check.value.exitCode !== 0)
+        throw failed(check.ok ? 'permission denied' : check.error.message)
+      return { route: prefix + cwd }
     },
     async close() {
       await Promise.all(entries.map(({ env }) => env.connection.close()))

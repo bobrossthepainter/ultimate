@@ -56,15 +56,26 @@ it('routes only the synthetic conversation cwd to the remote environment, never 
 it('renews the harness cache key on reload but preserves the route only for the same endpoint', async () => {
   const before = remoteLocations('/home/user', [box])
   const target = before.protocol.targets()[0]
+  const route = `${target.root}/packages/web app`
   await before.close()
   const after = remoteLocations('/home/user', [box])
-  expect(after.resolve(target.root)?.cwd).toBe(box.root)
+  const exec = createExec(localProtocol, () => after.protocol)
+  const root = after.resolve(target.root)!
+  expect(root.cwd).toBe(box.root)
+  for (const env of [after.resolve(route), exec.env(route)]) {
+    expect(env).toMatchObject({ id: route, cwd: `${box.root}/packages/web app` })
+    expect((env as RemoteExecutionEnv).connection).toBe(root.connection)
+  }
   expect(JSON.stringify(after.protocol.targets()[0])).not.toEqual(JSON.stringify(target))
   await after.close()
   for (const change of [{ user: 'other' }, { host: 'other' }, { port: 2222 }, { root: '/srv' }]) {
     const changed = remoteLocations('/home/user', [{ ...box, ...change }])
-    expect(changed.resolve(target.root)).toBeUndefined()
-    await expect(changed.open(target.root, undefined)).rejects.toThrow('restore')
+    const fresh = createExec(localProtocol, () => changed.protocol)
+    for (const stale of [target.root, route]) {
+      expect(changed.resolve(stale)).toBeUndefined()
+      expect(() => fresh.env(stale)).toThrow('restore')
+      await expect(changed.open(stale, undefined)).rejects.toThrow('restore')
+    }
     await changed.close()
   }
 })

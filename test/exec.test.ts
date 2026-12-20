@@ -179,7 +179,7 @@ it('routes a reconfigured root to its new target and refuses a removed one inste
 
 it('never gives a stale SSH route to a local, shared or broader target, even on a fresh process', () => {
   const root = '/.ultimate-ssh/box/endpoint/srv'
-  const stale = `${root}/project`
+  const stale = '/.ultimate-ssh/box/old-endpoint/srv/project'
   expect(() => load().service.env(stale)).toThrow('restore')
   const { service } = load({
     ...localProtocol,
@@ -189,8 +189,10 @@ it('never gives a stale SSH route to a local, shared or broader target, even on 
       { ...target('box', root), files: 'remote' },
     ],
   })
-  expect(() => service.resolve(stale)).toThrow('restore')
+  for (const route of [stale, `${root}-old`, `${root}/../gone`, `${root}//project`])
+    expect(() => service.resolve(route)).toThrow('restore')
   expect(service.resolve(root).id).toBe('box')
+  expect(service.resolve(`${root}/project`).id).toBe('box')
   expect(service.resolve('/srv/project').id).toBe('shared')
 })
 
