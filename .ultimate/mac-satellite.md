@@ -45,10 +45,12 @@ ssh-keygen -t ed25519 -f ~/.ssh/ultimate-tunnel
 ```
 
 On Linux create a dedicated unprivileged `mac-tunnel` account with no password login, sudo or other keys. Its
-`~/.ssh/authorized_keys` (directory mode 700, file 600, owned by that account) contains one line:
+`~/.ssh/authorized_keys` (directory mode 700, file 600, owned by that account) contains one line. Reserve a small
+set of unused ports in **both** restrictions: here HTTPS 9520 and 9521, with SSH listeners 19520 and 19521.
+Add only the listeners you need; the installer always adds 10000 to the HTTPS port.
 
 ```text
-restrict,port-forwarding,permitlisten="127.0.0.1:19520" ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_DATA
+restrict,port-forwarding,permitlisten="127.0.0.1:19520",permitlisten="127.0.0.1:19521" ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_DATA
 ```
 
 The key options alone **do not** prevent commands or local forwarding. Append this block at the end of the effective
@@ -60,7 +62,7 @@ Match User mac-tunnel
     MaxSessions 0
     AllowTcpForwarding remote
     AllowStreamLocalForwarding no
-    PermitListen 127.0.0.1:19520
+    PermitListen 127.0.0.1:19520 127.0.0.1:19521
     PermitOpen none
     GatewayPorts no
     ClientAliveInterval 15
@@ -71,100 +73,83 @@ Run `sudo sshd -t`, check the effective match with `sudo sshd -T -C user=mac-tun
 and reload SSH only on success. Keep the administrator session open. From the Mac run
 `/usr/bin/ssh -F /dev/null -o IdentitiesOnly=yes -i ~/.ssh/ultimate-tunnel mac-tunnel@192.0.2.10 true`.
 Compare the host key fingerprint with one obtained independently on the host before accepting. Verify authentication
-succeeds **but the session is refused**. A different reverse listen port must also be refused.
+succeeds **but the session is refused**. An unlisted reverse listen port must also be refused.
 
-## 3. Run the iOS checkout on the Mac
+## 3. Configure the Mac once
 
-Install Xcode, Node 26, pnpm, Git 2.54+ and Chromium. Clone this fork and the iOS repository. In Mac user settings:
+Install Xcode, Node 26, pnpm, Git 2.54+ and Chromium. Clone this fork and your projects. Merge into Mac user
+settings (`~/.ultimate/settings.json`):
 
 ```json
 {
-  "extensions": { "enable": ["cloud"], "disable": ["tailscale"] },
-  "cloud": { "url": "wss://backups.example.org", "machine": "macbook", "satellite": true },
+  "extensions": { "disable": ["tailscale"] },
+  "macTunnel": { "domain": "home.example.org", "destination": "mac-tunnel@192.0.2.10" },
   "remotes": { "home": { "my-app": "https://home.example.org:9443" } }
 }
 ```
 
-Use the home host's actual machine name and list each desired project by folder name and HTTPS URL. Start locally:
+Use the host's HTTPS domain without scheme or port and its actual SSH destination (`user@host`, port 22, no
+SSH config aliases). Use the home host's machine and project names for `remotes`. Each tunnel uses `/usr/bin/ssh`
+with only the dedicated identity, strict host key checking, no sessions and no interactive prompts. No SSH command
+or plist to maintain per project.
+
+**Cloud is optional.** Without it, the machine name is normally `scutil --get LocalHostName`. If using cloud,
+set `"cloud": { "url": "wss://backups.example.org", "machine": "macbook", "satellite": true }` before enabling
+`cloud`, put `ULTIMATE_CLOUD_TOKEN` in Secrets and verify **satellite · no backups**. The token enables the
+configured identity and register reads. Keep backups on the owner and push work via Git.
+
+**Upgrading from the old single agent?** From a separate Mac terminal, note the old project's `WorkingDirectory`
+and HTTPS port. For each existing old job (`local.ultimate.tunnel` first, then `com.ultimate.app`), run
+`launchctl bootout "gui/$(id -u)/LABEL"` if loaded, then move `~/Library/LaunchAgents/LABEL.plist` outside
+LaunchAgents, substituting the label. The installer refuses to overwrite these jobs. Reinstall that project first.
+Keep its existing host route if the port pair is unchanged; don't add a second route for the same port.
+
+## 4. Install each project
+
+From the Mac's Ultimate clone run `pnpm install --frozen-lockfile`. Start each project locally once with
+`pnpm start ~/Projects/ios-app`, review trust and log in to a model provider. Stop the foreground supervisor
+before installation. Use distinct project names for the remote list (by default the folder names).
 
 ```sh
-cd ~/Projects/ultimate
-pnpm install --frozen-lockfile
-pnpm start ~/Projects/ios-app --port 4747 --proxy-origin https://home.example.org:9520 --no-open
+pnpm setup:machine --project ~/Projects/ios-app --publish 9520
+pnpm setup:machine --project ~/Projects/ios-library --publish 9521
 ```
 
-Open `http://127.0.0.1:4747`, review project trust, log in to a model provider and put `ULTIMATE_CLOUD_TOKEN` in
-Secrets. Restart and confirm **satellite · no backups**. The token enables the configured machine identity and
-register reads; the satellite doesn't need the backup encryption key. It never uploads backups for **any** project.
-Keep the owner's backups elsewhere and push work via Git. Stop the foreground supervisor before installing the agent.
+Add `--dry-run` to preview. Without `--publish` a new project is local only. Each project gets a stable free port
+starting at 4747, a `com.ultimate.app.<id>` LaunchAgent and, if published, `com.ultimate.tunnel.<id>`. The
+app stays on loopback with `ULTIMATE_PROXY_ORIGIN` set to the exact HTTPS origin. The tunnel forwards just its
+own port. Files are in `~/Library/LaunchAgents/`, logs in `~/Library/Logs/ultimate/`, named after the labels.
+Repeat the same command to refresh a project; other jobs and unchanged loaded jobs stay up. To apply a changed
+plist from inside that same Ultimate, reload it from another terminal with `launchctl bootout "gui/$(id -u)/LABEL"`
+then `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/LABEL.plist"`.
 
-```sh
-pnpm setup:machine --project ~/Projects/ios-app
-app="$HOME/Library/LaunchAgents/com.ultimate.app.plist"
-launchctl bootout "gui/$(id -u)/com.ultimate.app"
-plutil -insert EnvironmentVariables.ULTIMATE_PORT -string 4747 "$app"
-plutil -insert EnvironmentVariables.ULTIMATE_PROXY_ORIGIN -string https://home.example.org:9520 "$app"
-launchctl bootstrap "gui/$(id -u)" "$app"
-```
-
-The installer manages one Mac project. Repeat the two plist additions and reload after regenerating it. Keep the
-loopback listener; the exact HTTPS origin (no trailing slash) admits the proxy's Host and Origin.
-
-## 4. Start the tunnel and publish it
-
-Save as `~/Library/LaunchAgents/local.ultimate.tunnel.plist`. Substitute the output of `command -v autossh`,
-the absolute key path and the host IP. Launchd does not expand `~`.
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-  <key>Label</key><string>local.ultimate.tunnel</string>
-  <key>ProgramArguments</key><array>
-    <string>/opt/homebrew/bin/autossh</string>
-    <string>-M</string><string>0</string><string>-N</string><string>-T</string>
-    <string>-F</string><string>/dev/null</string>
-    <string>-i</string><string>/Users/me/.ssh/ultimate-tunnel</string>
-    <string>-o</string><string>BatchMode=yes</string>
-    <string>-o</string><string>IdentitiesOnly=yes</string>
-    <string>-o</string><string>UseKeychain=yes</string>
-    <string>-o</string><string>StrictHostKeyChecking=yes</string>
-    <string>-o</string><string>ExitOnForwardFailure=yes</string>
-    <string>-o</string><string>ConnectTimeout=10</string>
-    <string>-o</string><string>ServerAliveInterval=15</string>
-    <string>-o</string><string>ServerAliveCountMax=3</string>
-    <string>-R</string><string>127.0.0.1:19520:127.0.0.1:4747</string>
-    <string>mac-tunnel@192.0.2.10</string>
-  </array>
-  <key>EnvironmentVariables</key><dict>
-    <key>AUTOSSH_PATH</key><string>/usr/bin/ssh</string>
-    <key>AUTOSSH_GATETIME</key><string>0</string>
-    <key>AUTOSSH_POLL</key><string>30</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-</dict></plist>
-```
-
-```sh
-p="$HOME/Library/LaunchAgents/local.ultimate.tunnel.plist"
-plutil -lint "$p" && launchctl bootstrap "gui/$(id -u)" "$p"
-```
-
-On Linux, verify `ss -ltn` shows **only** `127.0.0.1:19520` for the tunnel. Keep that port dedicated even while
-the Mac sleeps: Caddy will serve whatever owns it. Merge the following on Linux, keeping `caddy.allow` and Setup:
+On Linux check `ss -ltn` for each listener, **only** on `127.0.0.1`. Keep these ports dedicated even while the
+Mac sleeps: Caddy serves whatever owns them. The installer never edits Linux. Merge the printed entries into
+Linux user settings, preserving `caddy.allow`, other routes and other projects under the same machine. Example:
 
 ```json
 {
-  "caddy": { "routes": { "macbook": { "port": 9520, "loopbackPort": 19520 } } },
-  "remotes": { "macbook": { "ios-app": "https://home.example.org:9520" } }
+  "caddy": {
+    "routes": {
+      "macbook-ios-app-1a2b3c4d": { "port": 9520, "loopbackPort": 19520 },
+      "macbook-ios-library-5e6f7890": { "port": 9521, "loopbackPort": 19521 }
+    }
+  },
+  "remotes": {
+    "macbook": {
+      "ios-app": "https://home.example.org:9520",
+      "ios-library": "https://home.example.org:9521"
+    }
+  }
 }
 ```
 
-Verify the tablet opens `:9520` and an unlisted client gets 403. Check both rails, have each @ultimate read the
-other's status and exchange a message in each direction. Repeat after sleep/wake and on the hotspot. The agents
+Verify the tablet opens both sites and an unlisted client gets 403. Check both rails, have each @ultimate read
+the other's status and exchange a message in each direction. Repeat after sleep/wake and on the hotspot. Agents
 run only while logged in. Sleep can leave a stale connection briefly, then a 502 and an offline row. Failed
-messages are **not queued**; check delivery before resending. The tunnel reconnects, but cannot wake the laptop.
+messages are **not queued**; check delivery before resending. The tunnel reconnects but cannot wake the laptop.
 
-To disconnect, remove the configured route and remotes, verify the site is gone, then run
-`launchctl bootout "gui/$(id -u)/local.ultimate.tunnel"` and remove its plist and authorized key. Keep the
-allowlist. If Caddy rejects a change it can retain the previous configuration; verify access before freeing a port.
+To unpublish one project, first remove its route and remote entry and verify the site is gone. Keep the allowlist.
+If Caddy rejects a change it can retain the previous configuration. On the Mac boot out just that tunnel label,
+remove its plist and rerun that project's command without `--publish`. Remove retired listener permissions from
+both SSH restrictions; remove the key only when retiring all tunnels.

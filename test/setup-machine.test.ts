@@ -7,6 +7,7 @@ import {
   legacyProject,
   loadAgents,
   loginPath,
+  publication,
   renderAgents,
   renderServiceEnv,
   renderUnits,
@@ -148,10 +149,10 @@ const strings = (xml: string) =>
   [...xml.matchAll(/<string>(.*?)<\/string>/g)].map(([, value]) => value)
 
 it('renders the darwin agent with the systemd arguments, PATH, logs and on-failure restarts', () => {
-  const agents = renderAgents({ ...options, home: '/Users/u' })
-  expect(agents.map(({ name }) => name)).toEqual(['com.ultimate.app.plist'])
+  const agents = renderAgents({ ...options, home: '/Users/u' }, 4748)
+  expect(agents.map(({ name }) => name)).toEqual(['com.ultimate.app.app-9abec988.plist'])
   const app = plist(agents[0].content)
-  expect(strings(app.Label)).toEqual(['com.ultimate.app'])
+  expect(strings(app.Label)).toEqual(['com.ultimate.app.app-9abec988'])
   expect(strings(app.ProgramArguments)).toEqual([
     '/opt/node/bin/node',
     '/home/u/ultimate/bin/ultimate.ts',
@@ -161,20 +162,70 @@ it('renders the darwin agent with the systemd arguments, PATH, logs and on-failu
   expect(strings(app.EnvironmentVariables)[0]).toBe(
     '/opt/node/bin:/opt/mise/shims:/home/u/.local/bin:/usr/bin:/usr/local/bin:/bin',
   )
+  expect(app.EnvironmentVariables).toContain('<key>ULTIMATE_PORT</key>\n    <string>4748</string>')
+  expect(app.EnvironmentVariables).not.toContain('ULTIMATE_PROXY_ORIGIN')
   expect(app.RunAtLoad).toBe('<true/>')
   expect(app.KeepAlive).toContain('<key>SuccessfulExit</key>\n    <false/>')
   expect(strings(app.StandardOutPath)).toEqual([
-    '/Users/u/Library/Logs/ultimate/com.ultimate.app.log',
+    '/Users/u/Library/Logs/ultimate/com.ultimate.app.app-9abec988.log',
   ])
   expect(app.StandardErrorPath).toBe(app.StandardOutPath)
 })
 
+it('reserves ports for stopped Mac agents when adding another project and keeps them on reinstall', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mac-projects-'))
+  const a = join(dir, 'app-a')
+  const b = join(dir, 'app-b')
+  const installed = new Map([[a, 4747]])
+  const [port] = await servicePorts([b], dir, async () => true, installed)
+  expect(port).toBe(4748)
+  installed.set(b, port)
+  expect(await servicePorts([b, a], dir, async () => true, installed)).toEqual([4748, 4747])
+})
+
+it('publishes the project through its own loopback forward with matching host settings', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'mac-tunnel-'))
+  const project = join(home, 'ios-library')
+  for (const dir of ['.ultimate', '.ssh', 'bin', 'ios-library']) mkdirSync(join(home, dir))
+  writeFileSync(
+    join(home, '.ultimate/settings.json'),
+    JSON.stringify({
+      macTunnel: { domain: 'home.example.org', destination: 'mac-tunnel@192.0.2.10' },
+    }),
+  )
+  writeFileSync(join(home, '.ssh/ultimate-tunnel'), '')
+  writeFileSync(join(home, 'bin/autossh'), '', { mode: 0o755 })
+  const mac = { ...options, home, project, path: join(home, 'bin') }
+  const { tunnel, settings } = await publication(mac, '9521', 'laptop')
+  const [app, ssh] = renderAgents(mac, 4748, tunnel)
+  const other = renderAgents({ ...mac, project: join(home, 'other', 'ios-library') }, 4747, tunnel)
+  expect(
+    new Set([app, ssh, ...other].map((agent) => plist(agent.content).StandardOutPath)).size,
+  ).toBe(4)
+  expect(plist(app.content).EnvironmentVariables).toContain(
+    '<key>ULTIMATE_PROXY_ORIGIN</key>\n    <string>https://home.example.org:9521</string>',
+  )
+  const job = plist(ssh.content)
+  const args = strings(job.ProgramArguments)
+  expect(args[0]).toBe(join(home, 'bin/autossh'))
+  expect(args).toContain(join(home, '.ssh/ultimate-tunnel'))
+  expect(args).toContain('StrictHostKeyChecking=yes')
+  expect(args).toContain('ExitOnForwardFailure=yes')
+  expect(args.slice(-3)).toEqual(['-R', '127.0.0.1:19521:127.0.0.1:4748', 'mac-tunnel@192.0.2.10'])
+  expect(job.KeepAlive).toBe('<true/>')
+  expect(Object.values(settings.caddy.routes)).toEqual([{ port: 9521, loopbackPort: 19521 }])
+  expect(settings.remotes).toEqual({ laptop: { 'ios-library': 'https://home.example.org:9521' } })
+})
+
 it('escapes plist values instead of refusing paths', () => {
-  const agents = renderAgents({
-    ...options,
-    project: `/Users/u/R&D <"x"> it's`,
-    path: '/Users/u/My Tools/bin:/opt/a&b',
-  })
+  const agents = renderAgents(
+    {
+      ...options,
+      project: `/Users/u/R&D <"x"> it's`,
+      path: '/Users/u/My Tools/bin:/opt/a&b',
+    },
+    4747,
+  )
   const app = plist(agents[0].content)
   expect(app.WorkingDirectory).toBe(
     '<string>/Users/u/R&amp;D &lt;&quot;x&quot;&gt; it&apos;s</string>',
@@ -187,7 +238,7 @@ it('escapes plist values instead of refusing paths', () => {
 
 it('reloads new and changed agents, loads unloaded unchanged ones and never restarts itself', () => {
   const agents: AgentState[] = [
-    { label: 'com.ultimate.app', file: '/L/app.plist', state: 'replaced' },
+    { label: 'com.ultimate.app.app-9abec988', file: '/L/app.plist', state: 'replaced' },
     { label: 'com.example.kept', file: '/L/kept.plist', state: 'unchanged' },
     { label: 'com.example.other', file: '/L/other.plist', state: 'new' },
   ]
@@ -209,7 +260,7 @@ it('reloads new and changed agents, loads unloaded unchanged ones and never rest
     return { calls, log }
   }
   expect(plan({}).calls).toEqual([
-    'bootout gui/501/com.ultimate.app',
+    'bootout gui/501/com.ultimate.app.app-9abec988',
     'bootstrap gui/501 /L/app.plist',
     'print gui/501/com.example.kept',
     'bootstrap gui/501 /L/kept.plist',
@@ -221,16 +272,24 @@ it('reloads new and changed agents, loads unloaded unchanged ones and never rest
     'bootstrap gui/501 /L/kept.plist',
   )
   // Inside the changed app agent, found by the label launchd puts in XPC_SERVICE_NAME.
-  const self = plan({ XPC_SERVICE_NAME: 'com.ultimate.app' }, ['gui/501/com.example.kept'])
+  const self = plan({ XPC_SERVICE_NAME: 'com.ultimate.app.app-9abec988' }, [
+    'gui/501/com.example.kept',
+  ])
   expect(self.calls).toEqual([
     'print gui/501/com.example.kept',
     'bootout gui/501/com.example.other',
     'bootstrap gui/501 /L/other.plist',
   ])
-  expect(self.log).toEqual(['com.ultimate.app changed: restart it yourself.'])
+  expect(self.log).toEqual(['com.ultimate.app.app-9abec988 changed: restart it yourself.'])
   // Under Ultimate's supervisor the Ultimate agent is left alone; any other agent still reloads.
-  const supervised = plan({ ULTIMATE_SUPERVISED: '1' }, ['gui/501/com.example.kept'])
+  const supervised = plan(
+    { ULTIMATE_SUPERVISED: '1', ULTIMATE_HOME: '/Users/u/.ultimate/projects/app-9abec988' },
+    ['gui/501/com.example.kept'],
+  )
   expect(supervised.calls).toEqual(self.calls)
+  expect(
+    plan({ ULTIMATE_SUPERVISED: '1', ULTIMATE_HOME: '/Users/u/.ultimate/projects/other-29' }).calls,
+  ).toEqual(plan({}).calls)
   // A failing bootstrap stops the setup.
   expect(() =>
     loadAgents(
