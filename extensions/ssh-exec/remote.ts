@@ -1,3 +1,4 @@
+import { sshRoot } from '../../lib/ssh-route.shared.ts'
 import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/context'
 import {
   acceptHostKey,
@@ -76,7 +77,7 @@ export function remoteLocations(userHome: string, targets: RemoteTarget[]) {
   const entries = targets.map((target) => {
     const { id, root, user, host, port, identityFile } = target
     const machine = digest(host.toLowerCase(), port)
-    const route = `/.ultimate-ssh/${id}/${digest(user, host, port)}${root}`
+    const route = `${sshRoot}/${id}/${digest(user, host, port)}${root}`
     const ssh: SshTarget = {
       host,
       user,

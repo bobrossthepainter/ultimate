@@ -5,6 +5,7 @@ import { BackgroundEndedEntry } from './refs.ts'
 
 export const BackgroundEnded = renderEntry(BackgroundEndedEntry, (props) => {
   const data = () => props.entry.data
+  const unknown = () => data().signal === 'unknown'
   const ok = () => data().exitCode === 0
   const exit = () =>
     data().signal === 'restart'
@@ -16,15 +17,15 @@ export const BackgroundEnded = renderEntry(BackgroundEndedEntry, (props) => {
   return (
     <Tool data-background-ended={data().pgid}>
       <ToolHeader
-        aria-label={`Background group ${data().pgid} ended: ${firstLine()}`}
+        aria-label={`Background group ${data().pgid || ''} ${unknown() ? 'outcome unknown' : 'ended'}: ${firstLine()}`}
         meta={
           <>
-            <span>ended</span>
-            <span class={ok() ? undefined : 'text-error'}>{exit()}</span>
+            <span>{unknown() ? 'outcome' : 'ended'}</span>
+            <span class={ok() || unknown() ? undefined : 'text-error'}>{exit()}</span>
           </>
         }
         name="&"
-        state={ok() ? 'done' : 'error'}
+        state={unknown() ? 'interrupted' : ok() ? 'done' : 'error'}
         title={
           <span class="text-foreground/90" title={firstLine()}>
             {firstLine()}

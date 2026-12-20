@@ -1,3 +1,4 @@
+import { isSshRoute } from '../../lib/ssh-route.shared.ts'
 import type { Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import {
@@ -94,7 +95,7 @@ export function skillHints(discover: ExtensionHost['skills']) {
   }
 
   async function recordReads(paths: string[], api: HintApi, context: Context) {
-    if (!paths.length || !api.env) return
+    if (!paths.length || !api.env || isSshRoute(api.env.id)) return
     const names = discover(api.env.cwd).flatMap(({ name, filePath }) =>
       Object.hasOwn(topics, name) && paths.includes(filePath) ? [name as SkillName] : [],
     )
@@ -119,6 +120,7 @@ export function skillHints(discover: ExtensionHost['skills']) {
       context: Context,
     ): Promise<ToolExecutionResult<Details> | ToolPark> {
       if (result.kind || result.isError || !result.output || !api.env) return result
+      if (isSshRoute(api.env.id)) return result
       const [text, ...rest] = result.output
       if (text?.type !== 'text') return result
       const candidates: SkillName[] = []

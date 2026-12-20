@@ -1,3 +1,4 @@
+import { isSshRoute } from '../../lib/ssh-route.shared.ts'
 import { parseConversationId, parseEntryId } from '../../lib/ids.shared.ts'
 import { imagesOf } from '../../lib/entries.shared.ts'
 import { imagesParameter, resolveImages } from '../../lib/images.ts'
@@ -933,6 +934,14 @@ export default function subagents(
               }. A branch is not a child: reach it with message.`,
             )
           if (args.action === 'land' || args.action === 'discard') {
+            if (
+              isSshRoute(
+                (await api.snapshot(AgentDoc, parseConversationId(args.id!), context))?.cwd,
+              )
+            )
+              throw new Error(
+                'Remote jobs edit directly. Review changes with git diff on the target; there is no worktree to land or discard.',
+              )
             if (await api.memo<boolean>('workspace-operation', context))
               throw new Error('Workspace operation interrupted; call again')
             await api.memo('workspace-operation', true, context)
@@ -983,15 +992,14 @@ export default function subagents(
                   )
                 : undefined
             const label = definition && (args.agent ? (args.label ?? definition.name) : args.label!)
-            const location =
-              args.remote ?? (parent.cwd?.startsWith('/.ultimate-ssh/') ? parent.cwd : undefined)
+            const location = args.remote ?? (isSshRoute(parent.cwd) ? parent.cwd : undefined)
             if (definition && location && (args.isolate === 'worktree' || args.fork))
               throw new Error(
                 'Remote agents start from the task alone and edit directly. Omit fork and isolate.',
               )
             const remote =
               definition && location
-                ? await host.need(RemoteSessions).select(location, true)
+                ? await host.need(RemoteSessions).select(location, true, context.abortSignal)
                 : undefined
             const isolated =
               !remote && definition && (args.isolate ?? definition.isolate ?? 'none') === 'worktree'
@@ -1069,8 +1077,11 @@ export default function subagents(
                   const agent = await tx.doc(AgentDoc, child.id)
                   const allowed = agent.tools
                   Object.assign(agent, remote)
-                  if (Array.isArray(allowed))
-                    agent.tools = remote.tools.filter((name) => allowed.includes(name))
+                  agent.tools = remote.tools.filter((name) =>
+                    Array.isArray(allowed)
+                      ? allowed.includes(name)
+                      : !allowed?.remove.includes(name),
+                  )
                 }
                 await started(host, tx, child, label!, 'child')
                 const runs = await tx.doc(Runs, ROOT_CONVERSATION_ID)

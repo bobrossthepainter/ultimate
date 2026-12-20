@@ -36,6 +36,9 @@ agent in a preview (`instance start`) runs on, fast tier included; see `extensio
 the bash tool (foreground and background), previews, and lander checks when the service runs with a delegated
 cgroup (`Delegate=yes`, `DelegateSubgroup=core`, as `pnpm setup:machine` writes it): each process group gets its own
 cgroup under `work/`, which the kernel kills as a whole when `work/` runs out, so the core keeps running. Read at start.
+[`ssh-exec.targets`](../extensions/ssh-exec/README.md) (user settings only) lists SSH folders for remote conversations
+or shared-volume execution. Enabling `ssh-exec` extends command access on trusted targets to everyone who can use this
+Ultimate. Caddy has no login; restrict access first and use a dedicated restricted SSH account.
 `remotes` (user settings only, `{ "<machine>": { "<project>": "<url>" } }`) names other machines' Ultimate instances,
 for example `{ "laptop": { "my-app": "https://laptop.tail1234.ts.net:4747" } }`: codemode's `{ project }` reads and
 `message {to: 'project:<name>'}` reach a project on another machine at that URL (its Tailscale Serve address; the caller's tailnet login

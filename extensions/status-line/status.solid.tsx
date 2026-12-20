@@ -1,3 +1,4 @@
+import { isSshRoute } from '../../lib/ssh-route.shared.ts'
 import type { JSX } from '@solidjs/web'
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.solid.tsx'
@@ -59,7 +60,7 @@ export function Cwd() {
   const workspaces = useDocOf(() => ROOT, WorkspacesDoc)
   const workspace = () => workspaces()?.items[String(conversation().id)]
   return (
-    <Show when={!conversation().agent.cwd?.startsWith('/.ultimate-ssh/') && system()}>
+    <Show when={!isSshRoute(conversation().agent.cwd) && system()}>
       {(info) => {
         const cwd = () => conversation().agent.cwd ?? info().execution.defaultCwd
         const inRepo = () => !workspace() && cwd() === info().code.ultimateRoot

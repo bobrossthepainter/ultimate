@@ -149,6 +149,8 @@ pnpm start          # Ultimate on its own repository; opens http://127.0.0.1:474
   live, for this project or everywhere, and can change the project choice.
 - On another machine: `ssh -L 4747:127.0.0.1:4747 <host>`, then open `http://127.0.0.1:4747`. Ultimate only listens on
   loopback.
+- **Work on an SSH target** without another Ultimate or a shared folder: configure [SSH conversations](extensions/ssh-exec/README.md).
+  Anyone who can use this Ultimate can run commands on trusted targets. Caddy has no login; restrict access first.
 
 ### Keep up to date
 

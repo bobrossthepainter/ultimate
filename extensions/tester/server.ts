@@ -1,3 +1,4 @@
+import { isSshRoute } from '../../lib/ssh-route.shared.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync } from 'node:fs'
 import { mkdir, realpath, rm } from 'node:fs/promises'
@@ -554,6 +555,8 @@ export default function tester(
       wait: opt(bool({ description: 'Block until the run ends or a steering message arrives' })),
     }),
     async execute({ command: raw, wait }, api, context) {
+      if (isSshRoute(api.env?.id))
+        throw new Error('Remote tests run through bash with testReason, not the host test cache.')
       const asked = testCommand(raw.trim())
       if (!asked)
         throw new Error(
@@ -672,6 +675,8 @@ export default function tester(
               testReason?: string
             }
             const matched = testCommand(args.command)
+            if (matched && !testReason?.trim() && isSshRoute(api.env?.id))
+              throw new Error('Run this remote test in bash with testReason: "SSH location".')
             if (matched && !testReason?.trim()) throw new Error(refusal(args.command, matched))
             if (matched && testReason) {
               const profile = await api.snapshot(Profile, api.conversationId, context)

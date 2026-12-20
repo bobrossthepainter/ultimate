@@ -2,6 +2,7 @@
  * Exec: runs programs, Git and Pi's execution environment where a working directory lives, on this machine unless an
  * extension routes its root elsewhere. Core tier.
  */
+import type { ConversationId } from '@earendil-works/pi-durable'
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env'
 import { defineApi } from '../../shared/extension-api.ts'
 import type { GitOptions } from '../../lib/git.ts'
@@ -83,9 +84,22 @@ export const Protocol = defineApi<ExecTargets>()('exec.protocol')
 export const tier = 'core'
 
 /** A fixed remote location and the only extensions and tools a conversation may use there. */
-export type RemoteAgent = { cwd: string; extensions: string[]; tools: string[] }
+export type RemoteAgent = {
+  cwd: string
+  extensions: string[]
+  tools: string[]
+  modelTools: { add: string[] }
+}
 /** Configure a new branch or child for a trusted remote location, never a local worktree. */
 export const RemoteSessions = defineApi<{
   /** Select a named location or the parent's existing remote route. */
-  select(location: string, child: boolean): Promise<RemoteAgent>
+  select(location: string, child: boolean, signal?: AbortSignal): Promise<RemoteAgent>
+  /** Start a reconnectable job against a pinned route. Returns the command receipt. */
+  start(
+    route: string,
+    conversation: ConversationId,
+    command: string,
+    server: boolean,
+    signal?: AbortSignal,
+  ): Promise<string>
 }>()('exec.remote-sessions')

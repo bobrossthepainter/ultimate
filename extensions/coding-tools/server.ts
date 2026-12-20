@@ -1,3 +1,4 @@
+import { isSshRoute } from '../../lib/ssh-route.shared.ts'
 import type { ConversationId, JsonObject } from '@earendil-works/pi-durable'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
@@ -30,7 +31,7 @@ import { formatDuration } from '../../lib/format.shared.ts'
 import { inWorkTree } from '../../lib/git.ts'
 import type { Git } from '../../lib/git.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Exec } from '../exec/api.ts'
+import { Exec, RemoteSessions } from '../exec/api.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { watchSteer } from '../../lib/steer.ts'
 import {
@@ -407,7 +408,8 @@ export default function codingTools(
     ...write,
     async execute(args, api, context) {
       await refuseSecretStore(args.path, api, context, host.userHome)
-      const newExtension = await createsExtension(args.path, api, context)
+      const newExtension =
+        !isSshRoute(api.env?.id) && (await createsExtension(args.path, api, context))
       const result = await inFileTurn(api, args.path, context, () =>
         write.execute(args, api, context),
       )
@@ -525,7 +527,7 @@ export default function codingTools(
     background: opt(
       bool({
         description:
-          'For long jobs and servers: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it when this conversation concludes or Ultimate restarts.',
+          'For long jobs and servers: start the command in its own process group and return at once with the group id, a log file of its output and the command that stops it. Do not add & yourself. When it ends, its exit code and the last lines of its log arrive as a new input that wakes you: do not poll or sleep on the log to wait for it. Ultimate stops it on conclusion. Only remote SSH jobs survive an Ultimate restart.',
       }),
     ),
     server: opt(
@@ -548,6 +550,21 @@ export default function codingTools(
       if (refused) throw new Error(refused)
       if (background) {
         if (!api.env) throw new Error('No execution environment is configured')
+        if (isSshRoute(api.env.id)) {
+          const output = await host
+            .need(RemoteSessions)
+            .start(
+              api.env.id,
+              api.conversationId,
+              args.command,
+              server === true,
+              context.abortSignal,
+            )
+          return {
+            output: [{ type: 'text', text: output }],
+            structuredOutput: { output, truncated: false, exitCode: 0 },
+          }
+        }
         const { pgid, log, started, stop, exited } = await startBackground(
           host,
           exec,
@@ -596,6 +613,13 @@ export default function codingTools(
       if (change)
         throw new Error(
           `An interruptible command must only wait, but this one changes things (${change}). Run the change in its own bash call, then wait in a separate interruptible one.`,
+        )
+      if (isSshRoute(api.env?.id))
+        return untilStopped(
+          (command) => shell.execute(args, api, command),
+          api,
+          interruptible,
+          context,
         )
       const commitLogsSharedWithSshTargets = join(host.workHome, 'commit-logs')
       await mkdir(commitLogsSharedWithSshTargets, { recursive: true })

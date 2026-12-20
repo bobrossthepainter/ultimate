@@ -8,6 +8,14 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from '@earendil-works/chord/conte
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { stopGroup } from '../../lib/process-group.ts'
 import { createExec, localProtocol } from '../../extensions/exec/exec.ts'
+import {
+  type FauxResponseFactory,
+  fauxProvider,
+  fauxAssistantMessage,
+  fauxToolCall,
+} from '@earendil-works/pi-ai/providers/faux'
+import type { ConversationId } from '@earendil-works/pi-durable'
+import { BackgroundEndedEntry } from '../../extensions/coding-tools/refs.ts'
 import { Protocol } from '../../extensions/exec/api.ts'
 import type { ExecTargets } from '../../extensions/exec/api.ts'
 import { SshExecApi } from '../../extensions/ssh-exec/api.ts'
@@ -17,7 +25,7 @@ import type { ExtensionHost } from '../../server/extensions.ts'
 import { sshArgs, sshProtocol } from '../../extensions/ssh-exec/ssh.ts'
 import { startBackground } from '../../extensions/coding-tools/background.ts'
 import type { Target } from '../../extensions/ssh-exec/ssh.ts'
-import { temp, until } from '../helpers.ts'
+import { fauxServer, post, temp, until } from '../helpers.ts'
 
 const sshd = '/usr/sbin/sshd'
 
@@ -293,7 +301,11 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
       const apis = new Map<unknown, unknown>()
       const cleanups: (() => Promise<void>)[] = []
       await sshExec({
+        home,
         userHome: home,
+        resource: (_key: string, create: () => unknown) => create(),
+        onOpen: () => {},
+        react: () => {},
         implement: (api: unknown, value: unknown) => apis.set(api, value),
         onClose: (cleanup: () => Promise<void>) => cleanups.push(cleanup),
       } as unknown as ExtensionHost)
@@ -344,5 +356,138 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
     }
     // Nothing was learned on first use.
     expect(await readFile(empty, 'utf8')).toBe('')
+  })
+
+  it('uses the pinned SSH folder for the conversation and reconnects its kept jobs exactly once', async () => {
+    const userHome = join(dir, 'remote-user')
+    const home = join(dir, 'remote-home')
+    const root = join(dir, 'remote-only')
+    const settings = join(userHome, '.ultimate/settings.json')
+    const { user, port, host, identityFile } = target
+    const box = { id: 'build-box', user, host, port, identityFile, files: 'remote', root }
+    await mkdir(join(userHome, '.ultimate'), { recursive: true })
+    await writeFile(
+      settings,
+      JSON.stringify({
+        extensions: { enable: ['ssh-exec', 'lifecycle'] },
+        'ssh-exec': { targets: [box] },
+      }),
+    )
+    const remote = async (command: string) =>
+      (
+        await exec.run(target.root, 'bash', ['-ec', `mkdir -p '${root}'; cd '${root}'; ${command}`])
+      ).stdout.trim()
+    await remote('echo remote-policy >AGENTS.md')
+    const faux = fauxProvider()
+    let prompt = ''
+    const respond: FauxResponseFactory = (transcript) => {
+      faux.appendResponses([respond])
+      const last = transcript.messages.at(-1)
+      if (
+        last?.role === 'user' &&
+        typeof last.content === 'string' &&
+        last.content.startsWith('run:')
+      ) {
+        prompt = JSON.stringify(transcript.messages)
+        const { name, args } = JSON.parse(last.content.slice(4))
+        return fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' })
+      }
+      return fauxAssistantMessage('Done')
+    }
+    faux.setResponses([respond])
+    const boot = () => fauxServer({ home, userHome, ultimateRoot: process.cwd(), faux })
+    let server = await boot()
+    try {
+      const open = async (fingerprint?: string) =>
+        (
+          await post(server, '/api/extensions/ssh-exec/actions/open', {
+            args: { id: box.id, fingerprint },
+          })
+        ).data
+      const { result: first } = await open()
+      expect(first.fingerprint).toMatch(/^SHA256:/)
+      const opened = await open(first.fingerprint)
+      expect(opened.result).toHaveProperty('conversation')
+      const id = opened.result.conversation as ConversationId
+      const handle = async () => (await server.harness.conversation(id, BACKGROUND_CONTEXT))!
+      const entries = async () => (await (await handle()).context(BACKGROUND_CONTEXT)).entries
+      const ended = async () =>
+        (await entries()).filter((e) => BackgroundEndedEntry.is(e)).map((entry) => entry.data)
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const agent = await handle()
+        const content = 'run:' + JSON.stringify({ name, args })
+        const submission = await agent.submit({ type: 'input', content }, BACKGROUND_CONTEXT)
+        const result = await submission.wait(BACKGROUND_CONTEXT)
+        const entry = (await entries()).filter((e) => e.kind === 'pi.tool-result').at(-1)
+        return JSON.stringify(entry?.model ?? result)
+      }
+      const bash = (command: string, flags = {}) => call('bash', { command, ...flags })
+      expect(await bash('printf "%s:%s" "$PWD" "${SSH_CONNECTION:+ssh}"')).toContain(root + ':ssh')
+      expect(prompt).toContain('remote-policy')
+      expect(prompt).not.toContain('The code base is the example every agent copies')
+      expect(await call('write', { path: 'note', content: 'original' })).toContain('note')
+      await call('edit', { path: 'note', edits: [{ oldText: 'original', newText: 'edited' }] })
+      expect(await call('read', { path: 'note' })).toContain('edited')
+      expect(await call('listFiles', {})).toContain('note')
+      expect(await remote('cat note')).toBe('edited')
+      expect(await call('test', { command: 'node --test' })).toContain('testReason')
+      const lifecycle = async () =>
+        (await post(server, '/api/extensions/lifecycle/actions/state', { args: {} })).data.result
+      const portHttp = await freePort()
+      const service = await bash(
+        `exec timeout 90 python3 -m http.server ${portHttp} --bind 127.0.0.1`,
+        {
+          background: true,
+          server: true,
+        },
+      )
+      expect(service).toContain('remote process group')
+      const pgid = Number(/process group (\d+)/.exec(service)![1])
+      await until(() => listening(portHttp))
+      await until(async () => !(await lifecycle()).active)
+      expect(await bash(`curl -fsS http://127.0.0.1:${portHttp}/note`)).toContain('edited')
+      await remote(`kill -- -${pgid}`)
+      await until(async () => (await ended()).length === 1)
+      await until(async () => !(await lifecycle()).active)
+      const build = await bash(
+        'mkfifo next; echo started; read -r < next; echo reconnected; read -r < next; echo built',
+        { background: true },
+      )
+      expect(build).toContain('remote process group')
+      const log = /host only\): ([^\\]+)/.exec(build)![1]
+      await until(async () => (await readFile(log, 'utf8')).includes('started'))
+      const dataLink = execFileSync('ps', ['-o', 'pid=,args=', '--ppid', String(process.pid)], {
+        encoding: 'utf8',
+      })
+        .split('\n')
+        .find((line) => line.includes(identityFile) && line.includes('pi-env'))!
+      process.kill(Number(dataLink.trim().split(/\s/)[0]), 'SIGKILL')
+      await remote('echo resume > next')
+      await until(async () => (await readFile(log, 'utf8')).includes('reconnected'))
+      expect(
+        await bash('mkfifo offline; echo waiting; read -r < offline; echo offline; exit 7', {
+          background: true,
+        }),
+      ).toContain('remote process group')
+      await until(async () => (await remote('test -p offline && echo ready || true')) === 'ready')
+      await until(() => !server.harness.wake().active)
+      expect((await lifecycle()).active).toBe(true)
+      await server.close()
+      await remote('echo finish > offline')
+      server = await boot()
+      await until(async () => (await ended()).length === 2)
+      expect((await ended())[1]).toMatchObject({ exitCode: 7, tail: 'waiting\noffline' })
+      await remote('echo finish > next')
+      await until(async () => !(await lifecycle()).active)
+      expect((await ended())[2]).toMatchObject({ exitCode: 0, tail: 'started\nreconnected\nbuilt' })
+      await server.close()
+      await writeFile(settings, JSON.stringify({ extensions: { enable: ['ssh-exec'] } }))
+      server = await boot()
+      expect(await ended()).toHaveLength(3)
+      const agent = await (await handle()).agent(BACKGROUND_CONTEXT)
+      expect(() => server.host.run(agent.cwd!, 'true', [])).toThrow('restore')
+    } finally {
+      await server.close()
+    }
   })
 })

@@ -85,8 +85,10 @@ export const branchTool = (host: ExtensionHost) =>
         if (input.remote && input.isolated)
           throw new Error('Remote branches edit directly. Leave out isolated.')
         const remote = input.remote
-          ? await host.need(RemoteSessions).select(input.remote, false)
+          ? await host.need(RemoteSessions).select(input.remote, false, ctx.abortSignal)
           : undefined
+        if (remote && Array.isArray(tools))
+          remote.tools = remote.tools.filter((name) => tools.some((tool) => tool.name === name))
         const branch = await lineage.branch(
           {
             from,

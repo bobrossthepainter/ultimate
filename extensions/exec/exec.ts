@@ -1,3 +1,4 @@
+import { sshRoot } from '../../lib/ssh-route.shared.ts'
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env'
 import { posix } from 'node:path'
@@ -33,8 +34,7 @@ export function createExec(
   const resolve = (cwd: string) => {
     const targets = routed()?.targets() ?? []
     for (const target of targets) owned.set(target.root, target.id)
-    const reserved = '/.ultimate-ssh'
-    if (under(cwd, reserved) || under(posix.normalize(cwd), reserved)) {
+    if (under(cwd, sshRoot) || under(posix.normalize(cwd), sshRoot)) {
       const remote = targets.find((target) => target.files === 'remote' && target.root === cwd)
       if (remote) return remote
       throw new Error(
