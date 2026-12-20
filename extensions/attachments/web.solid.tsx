@@ -1,4 +1,5 @@
-import { api, defineWebExtension, FileUpload, provide } from '@/sdk/solid'
+import { api, defineWebExtension, FileUpload, provide, useConversation } from '@/sdk/solid'
+import { isSshRoute } from '../../lib/ssh-route.shared.ts'
 import { KEPT_MS, limits, maxBytes, PIECE_BYTES } from './limits.shared.ts'
 import { CancelUploadAction, UploadAction } from './refs.ts'
 
@@ -33,4 +34,11 @@ async function upload(
 
 const uploads = { upload, maxBytes: (file: File) => maxBytes(file.name), limits, keptMs: KEPT_MS }
 
-export default defineWebExtension({ provides: [provide(FileUpload, () => () => uploads)] })
+export default defineWebExtension({
+  provides: [
+    provide(FileUpload, () => {
+      const conversation = useConversation()
+      return () => (isSshRoute(conversation().agent.cwd) ? undefined : uploads)
+    }),
+  ],
+})

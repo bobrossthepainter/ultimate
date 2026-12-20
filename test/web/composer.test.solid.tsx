@@ -351,6 +351,30 @@ it('leaves no live editor when a composer wrapper replaces the composer', async 
   await registry.setLoaders({})
 })
 
+it('rejects host-only files in an SSH composer while still offering inline images', async () => {
+  await registry.setLoaders({
+    '/extensions/attachments/web.solid.tsx': () =>
+      import('../../extensions/attachments/web.solid.tsx'),
+  })
+  await show(35, { 'pi.agent': { cwd: '/.ultimate-ssh/build-box/key/srv/app' } })
+  const view = renderSolid(() => <Composer />)
+  await settle()
+  const drop = new Event('drop', { bubbles: true })
+  Object.defineProperty(drop, 'dataTransfer', {
+    value: {
+      types: ['Files'],
+      files: [new File(['test'], 'report.pdf', { type: 'application/pdf' })],
+    },
+  })
+  document.body.dispatchEvent(drop)
+  await settle()
+  expect(getDraft(35).get().error).toBe('Only images attach.')
+  expect(getDraft(35).get().files).toEqual([])
+  expect(view.querySelector('[aria-label="Attach images"]')).not.toBeNull()
+  expect(harness.posts.some((post) => post.path.includes('/attachments/'))).toBe(false)
+  await registry.setLoaders({})
+})
+
 it('attaches no dropped file to the composer of a collapsed Dock, and reopens one live editor', async () => {
   allowAgentNameCollisions(
     'ui-sdk registers both TooltipTrigger and its Button',

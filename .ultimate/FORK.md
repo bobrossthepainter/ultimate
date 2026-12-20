@@ -159,7 +159,8 @@ so branches adding divergences in parallel do not edit the same lines.
   `extensions/ssh-exec/` (picker, pins, remote tools, retained terminals), `extensions/exec/` (route reservation,
   remote assignment contract), `extensions/messages/`, `extensions/lineage/`, `extensions/subagents/` (branch and
   child handoffs), `extensions/status-line/`, `extensions/coding-tools/` (remote Bash, logs, lifecycle, hints),
-  `extensions/tester/` (refuse host test cache), `test/exec.test.ts`, `test/e2e/ssh-exec.test.ts`, README and docs.
+  `extensions/tester/` (refuse host test cache), `extensions/attachments/` (inline images only), `test/exec.test.ts`,
+  `test/e2e/ssh-exec.test.ts`, `test/web/composer.test.solid.tsx`, README and docs.
 - Why: SSH folders without a shared mount. Remote work edits directly and never falls back to local after a restart.
   Pi's kept PTYs let a job survive network loss and host restarts without a second process manager.
 - Upstream: candidate

@@ -1,4 +1,4 @@
-Attachments: a file attached in the composer that is not an inline image (a PDF, a zip, an iPhone HEIC) is uploaded to the host, and the prompt references its path for the agent to read with its tools.
+Attachments: a file attached in the composer that is not an inline image (a PDF, a zip, an iPhone HEIC) is uploaded to the host, and the prompt references its path for the agent to read with its tools. An SSH-only conversation accepts inline images only: its tools cannot read a host upload.
 
 ## How it works
 
