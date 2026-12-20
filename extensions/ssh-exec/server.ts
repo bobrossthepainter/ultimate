@@ -24,7 +24,9 @@ function socketsDir() {
 }
 
 export default async function sshExec(host: ExtensionHost) {
-  const targets = targetsOf((await readSettings(userSettingsPath(host.userHome)))['ssh-exec'])
+  const targets = targetsOf(
+    (await readSettings(userSettingsPath(host.userHome)))['ssh-exec'],
+  ).filter((target) => target.files === 'shared')
   const sockets = socketsDir()
   const statuses = new Map<string, TargetStatus>(
     targets.map((target) => [

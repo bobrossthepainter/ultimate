@@ -1,5 +1,6 @@
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env'
+import { posix } from 'node:path'
 import { workSpawn } from '../../lib/cgroup.ts'
 import { gitWith } from '../../lib/git.ts'
 import { spawnGroup } from '../../lib/process-group.ts'
@@ -32,6 +33,14 @@ export function createExec(
   const resolve = (cwd: string) => {
     const targets = routed()?.targets() ?? []
     for (const target of targets) owned.set(target.root, target.id)
+    const reserved = '/.ultimate-ssh'
+    if (under(cwd, reserved) || under(posix.normalize(cwd), reserved)) {
+      const remote = targets.find((target) => target.files === 'remote' && target.root === cwd)
+      if (remote) return remote
+      throw new Error(
+        `Remote SSH location ${cwd} is unavailable. Enable ssh-exec and restore the original target in ~/.ultimate/settings.json.`,
+      )
+    }
     const root = [...owned.keys()]
       .filter((owner) => under(cwd, owner))
       .reduce<string | undefined>(

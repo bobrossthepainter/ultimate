@@ -1,7 +1,8 @@
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node'
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { isIPv6 } from 'node:net'
+import { join, posix } from 'node:path'
 import { spawnGroup } from '../../lib/process-group.ts'
 import { execFile, spawn } from '../../lib/spawn.ts'
 import type { ExecProtocol, ExecTarget } from '../exec/api.ts'
@@ -17,45 +18,59 @@ export type Target = {
   knownHostsFile: string
 }
 
-const absolute = (value: unknown) => typeof value === 'string' && value.startsWith('/')
-const text = (value: unknown) => typeof value === 'string' && value !== '' && !value.startsWith('-')
+export type RemoteTarget = Omit<Target, 'files' | 'knownHostsFile'> & { files: 'remote' }
 
-export function targetsOf(settings: unknown): Target[] {
+const absolute = (value: unknown): value is string =>
+  typeof value === 'string' && value.startsWith('/')
+const text = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && !value.startsWith('-')
+const sshName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/
+
+export function targetsOf(settings: unknown): (Target | RemoteTarget)[] {
   const list = (settings as { targets?: unknown } | undefined)?.targets ?? []
   if (!Array.isArray(list)) throw new Error('ssh-exec.targets must be an array')
   const ids = new Set<string>()
   return list.map((entry: Record<string, unknown>, index) => {
     const fail = (field: string, rule: string) =>
       new Error(`ssh-exec.targets[${index}].${field} ${rule}`)
-    if (entry?.files === 'remote')
-      throw fail(
-        'files',
-        "is 'remote', which is not supported: only 'shared' (the same files at the same paths)",
-      )
-    if (entry?.files !== 'shared') throw fail('files', "must be 'shared'")
-    if (!text(entry.id) || ids.has(entry.id as string)) throw fail('id', 'must be a unique name')
-    ids.add(entry.id as string)
-    for (const field of ['root', 'identityFile', 'knownHostsFile'])
-      if (!absolute(entry[field])) throw fail(field, 'must be an absolute path')
-    for (const field of ['host', 'user'])
-      if (!text(entry[field])) throw fail(field, 'must be a name')
+    if (entry?.files !== 'shared' && entry?.files !== 'remote')
+      throw fail('files', "must be 'shared' or 'remote'")
+    const { id, host, user, identityFile, knownHostsFile, files } = entry
+    if (!text(id) || ids.has(id)) throw fail('id', 'must be a unique name')
+    ids.add(id)
+    if (!absolute(entry.root)) throw fail('root', 'must be an absolute path')
+    if (!absolute(identityFile)) throw fail('identityFile', 'must be an absolute path')
+    if (!text(host)) throw fail('host', 'must be a name')
+    if (!text(user)) throw fail('user', 'must be a name')
     const port = entry.port ?? 22
-    if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535)
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)
       throw fail('port', 'must be a port number')
-    return {
-      id: entry.id as string,
-      root: (entry.root as string).replace(/(.)\/+$/, '$1'),
-      files: 'shared',
-      host: entry.host as string,
-      port: port as number,
-      user: entry.user as string,
-      identityFile: entry.identityFile as string,
-      knownHostsFile: entry.knownHostsFile as string,
+    const root = entry.root.replace(/(.)\/+$/, '$1')
+    const target = { id, root, host, port, user, identityFile }
+    if (files === 'shared') {
+      if (!absolute(knownHostsFile)) throw fail('knownHostsFile', 'must be an absolute path')
+      return { ...target, files, knownHostsFile }
     }
+    for (const field of Object.keys(entry))
+      if (field !== 'files' && !Object.hasOwn(target, field))
+        throw fail(field, 'is not a remote target setting; remove it')
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id))
+      throw fail('id', 'must start with a letter or digit and use only letters, digits, _ and -')
+    if (posix.resolve(root) !== root || /\p{Cc}/u.test(root))
+      throw fail('root', 'must be a normalized remote path without control characters')
+    if (!sshName.test(host) && !isIPv6(host)) throw fail('host', 'must be a hostname or IP address')
+    if (!sshName.test(user)) throw fail('user', 'must be a single login name')
+    if (/["\\\p{Cc}]|\$\{/u.test(identityFile))
+      throw fail(
+        'identityFile',
+        'must be a literal key path without quotes, backslashes or control characters',
+      )
+    return { ...target, files }
   })
 }
 
-export const address = (target: Target) => `${target.user}@${target.host}:${target.port}`
+export const address = (target: Target | RemoteTarget) =>
+  `${target.user}@${target.host}:${target.port}`
 
 const socket = (target: Target, sockets: string) => {
   const { host, port, user, identityFile, knownHostsFile } = target
