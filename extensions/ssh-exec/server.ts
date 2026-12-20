@@ -8,7 +8,7 @@ import {
 } from '@earendil-works/pi-durable'
 import { getOrThrow } from '@earendil-works/pi-durable/env'
 import { obj, opt, str } from '@earendil-works/pi-schema'
-import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
+import { BACKGROUND_CONTEXT as context, withAbortSignal } from '@earendil-works/chord/context'
 import { hostDefault } from '../../lib/agents.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { readOnly } from '../../lib/replay.ts'
@@ -19,7 +19,7 @@ import { inProcess, overshadowed, rebuiltOnOpen, retriedLater } from '../../lib/
 import { mkdtempSync, rmSync } from 'node:fs'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Protocol, RemoteSessions } from '../exec/api.ts'
+import { Exec, Protocol, RemoteSessions } from '../exec/api.ts'
 import type { ExecTarget } from '../exec/api.ts'
 import { SshExecApi } from './api.ts'
 import type { TargetStatus } from './api.ts'
@@ -131,10 +131,15 @@ export default async function sshExec(host: ExtensionHost) {
   })
   host.implement(RemoteSessions, {
     async select(location, child, signal) {
-      const result = await remote.open(location, signal)
+      const separator = isSshRoute(location) ? -1 : location.indexOf(':')
+      const id = separator < 0 ? location : location.slice(0, separator)
+      const folder = separator < 0 ? undefined : location.slice(separator + 1)
+      if (folder === '')
+        throw new Error('Name the SSH folder after the colon or use just the location id.')
+      const result = await remote.open(id, signal, undefined, folder)
       if ('fingerprint' in result)
         throw new Error(
-          `The person must verify this host first. Ask them to choose ${location} in New remote conversation and verify its SSH fingerprint, then retry.`,
+          `The person must verify this host first. Ask them to choose ${id} in New remote conversation and verify its SSH fingerprint, then retry.`,
         )
       return remoteAgent(result.route, child)
     },
@@ -179,7 +184,7 @@ export default async function sshExec(host: ExtensionHost) {
             `You are Ultimate working on SSH ${env.id.split('/')[2]}, folder ${env.cwd}. All file tools and bash operate there, directly, without a separate checkout. The conversation and model credentials stay on the host.`,
             'Use bash for Git, builds and tests (pass testReason for tests), and curl on the target for its localhost. Background bash uses a kept terminal: it survives SSH and Ultimate restarts, merges streams and sends completion here. Use server:true only for services. Never restart a job just because SSH disconnected. No workspace isolation, Diff, landing, previews, local browser, live reviews, secret transfer or host attachments. Use a local conversation for those.',
             has('subagent')
-              ? 'Subagents work directly in the same folder by default. Give each a self-contained task. Do not have two agents edit the same files.'
+              ? 'Omit remote to have a subagent inherit this exact folder. Give each a self-contained task. Do not have two agents edit the same files.'
               : '',
             instructions.ok
               ? `<project_instructions path="AGENTS.md">\n${instructions.value}\n</project_instructions>`
@@ -189,7 +194,7 @@ export default async function sshExec(host: ExtensionHost) {
             .join('\n')
         }
         if (!remote.locations.length || (!has('branch') && !has('subagent'))) return undefined
-        return `SSH locations (id, folder): ${remote.locations.map((item) => item.id + ' ' + item.root).join(', ')}. When the request names one or clearly requires it, use ${has('branch') ? 'branch' : 'subagent start'} with remote set to its id. Do not run local commands for remote work. If the location is unclear, ask. A remote assignment edits directly; no worktree or landing. Never approve a host key yourself.`
+        return `SSH locations (id, folder): ${remote.locations.map((item) => item.id + ' ' + item.root).join(', ')}. When the request names one or clearly requires it, use ${has('branch') ? 'branch' : 'subagent start'} with remote set to its id. For a requested subfolder use remote "id:folder" (e.g. "${remote.locations[0].id}:services/api"); paths start at the configured root. Do not run local commands for remote work. If the location is unclear, ask. A remote assignment edits directly; no worktree or landing. Never approve a host key yourself.`
       }),
     ],
   })
@@ -214,14 +219,27 @@ export const actions = {
     const { host, by, signal } = action
     if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.id !== 'string')
       throw new Error('Choose a configured SSH location.')
-    const { id, fingerprint } = args
+    const { id, folder, browse, fingerprint } = args
+    if (folder !== undefined && (typeof folder !== 'string' || !folder))
+      throw new Error('Choose an existing folder on the SSH target.')
+    if (browse !== undefined && typeof browse !== 'boolean')
+      throw new Error('Set browse to true to list a remote folder.')
     if (fingerprint !== undefined && (typeof fingerprint !== 'string' || by.source !== 'person'))
       throw new Error('Only a person can trust an SSH fingerprint.')
     const ssh = host.need(SshExecApi)
-    if (!ssh.locations().some((item) => item.id === id))
-      throw new Error('Choose a configured SSH location.')
-    const result = await ssh.open(id, signal, fingerprint)
+    const target = ssh.locations().find((item) => item.id === id)
+    if (!target) throw new Error('Choose a configured SSH location.')
+    const result = await ssh.open(id, signal, fingerprint, folder)
     if ('fingerprint' in result) return result
+    if (browse) {
+      const env = host.need(Exec).env(result.route)
+      const entries = getOrThrow(await env.listDir('.', withAbortSignal(signal, context)))
+      const children = entries
+        .filter((entry) => entry.kind === 'directory' && !/\p{Cc}/u.test(entry.name))
+        .map((entry) => entry.name)
+        .toSorted()
+      return { root: target.root, folder: env.cwd, children }
+    }
     const agent = await hostDefault(host)
     signal.throwIfAborted()
     const conversation = await host.harness().commit(async (tx) => {

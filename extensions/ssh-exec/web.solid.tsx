@@ -1,5 +1,5 @@
 import { ArrowUp, ChevronDown, ChevronRight, Folder, Server } from '@lucide/solid'
-import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js'
+import { For, Match, Switch, Show, createSignal, onCleanup, onSettled } from 'solid-js'
 import { Input } from '@/components/ui/input.solid.tsx'
 import { Form } from '@/components/ui/form.solid.tsx'
 import { Button } from '@/components/ui/button.solid.tsx'
@@ -21,10 +21,11 @@ import {
   useAction,
   useConversation,
   useDialog,
+  writerNow,
   writingAs,
 } from '@/sdk/solid'
 import { parseConversationId } from '../../lib/ids.shared.ts'
-import { LocationsAction, OpenAction, type Location } from './refs.ts'
+import { LocationsAction, OpenAction, type Location, type OpenArgs, type Folders } from './refs.ts'
 
 const dialog = 'ssh-exec.new'
 const title = 'New remote conversation'
@@ -59,131 +60,34 @@ function Destination(props: { location: Location }) {
   )
 }
 
-function Folders(props: { id: string; initial: string; back?: () => void; close: () => void }) {
-  const [selected, setSelected] = createSignal('')
-  const [draft, setDraft] = createSignal<string>()
-  const [result, setResult] = createSignal<string>()
-  const root = () => props.initial
-  const folder = () => selected() || root()
-  const path = () => draft() ?? folder()
-  const samples = ['', '/docs', '/services', '/services/api', '/services/web', '/tools']
-  const children = () =>
-    samples.map((s) => root() + s).filter((p) => p.slice(0, p.lastIndexOf('/')) === folder())
-  function browse(next: string) {
-    const absolute = next.startsWith('/') ? next : `${root()}/${next}`
-    if (!samples.some((s) => root() + s === absolute)) {
-      setResult(`Choose an existing folder in ${root()}.`)
-      return
-    }
-    setResult(undefined)
-    setDraft(undefined)
-    setSelected(absolute)
-  }
-  return (
-    <>
-      <div class="space-y-1 pr-5">
-        <DialogTitle class="text-base">New conversation on {props.id}</DialogTitle>
-        <DialogDescription>
-          Choose a working folder. Existing conversations stay where they are.
-        </DialogDescription>
-      </div>
-      <div class="space-y-2">
-        <Form class="flex items-center gap-2">
-          <Button
-            size="icon-sm"
-            variant="outline"
-            aria-label="Parent folder"
-            disabled={folder() === root()}
-            onClick={() => browse(folder().slice(0, folder().lastIndexOf('/')))}
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
-          <Input
-            aria-label="Remote folder path"
-            class="h-8"
-            value={path()}
-            onValueChange={(value) => {
-              setResult(undefined)
-              setDraft(value)
-            }}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            disabled={!path() || path() === folder()}
-            onClick={() => browse(path())}
-          >
-            Go
-          </Button>
-        </Form>
-        <div class="max-h-[35dvh] min-h-32 overflow-y-auto rounded-md border p-1">
-          <For
-            each={children()}
-            fallback={<p class="py-10 text-center text-xs text-muted-foreground">No subfolders</p>}
-          >
-            {(child) => (
-              <Button
-                class="w-full justify-start font-normal"
-                variant="ghost"
-                onClick={() => browse(child)}
-              >
-                <Folder class="text-muted-foreground" aria-hidden="true" />
-                <span class="min-w-0 truncate">{child.slice(child.lastIndexOf('/') + 1)}</span>
-                <ChevronRight class="ml-auto text-muted-foreground" aria-hidden="true" />
-              </Button>
-            )}
-          </For>
-        </div>
-      </div>
-      <div class="space-y-3">
-        <output class="block text-xs wrap-anywhere text-muted-foreground">
-          {result() ?? 'Preview · Sample folders only'}
-        </output>
-        <div class="flex items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => (props.back ? props.back() : props.close())}
-          >
-            {props.back ? 'Back' : 'Cancel'}
-          </Button>
-          <Button
-            size="sm"
-            disabled={path() !== folder()}
-            onClick={() =>
-              setResult(`Preview · A new conversation would start in ${folder()} on ${props.id}.`)
-            }
-          >
-            Start conversation
-          </Button>
-        </div>
-      </div>
-    </>
-  )
-}
-
-function Picker(props: { close: () => void }) {
+function Picker(props: { close: () => void; initial?: OpenArgs }) {
   const locations = useAction(LocationsAction, null, { conversation: ROOT })
-  const [choosing, setChoosing] = createSignal<Location>()
-  const [verify, setVerify] = createSignal<{ location: Location; fingerprint: string }>()
+  const [listing, setListing] = createSignal<Folders & { id: string }>()
+  const [draft, setDraft] = createSignal<string>()
+  const [verify, setVerify] = createSignal<OpenArgs & { fingerprint: string }>()
   const [busy, setBusy] = createSignal(false)
   const [failure, setFailure] = createSignal<string>()
   const controller = new AbortController()
   onCleanup(() => controller.abort())
+  onSettled(() => {
+    if (props.initial) void open(props.initial)
+  })
 
-  async function open(location: Location, source: string, fingerprint?: string) {
+  async function open(args: OpenArgs) {
+    if (busy()) return
     setBusy(true)
     setFailure(undefined)
+    const source = writerNow()
     const close = props.close
     try {
-      const result = await api.action(
-        OpenAction,
-        { id: location.id, fingerprint },
-        { signal: controller.signal },
-      )
-      if ('fingerprint' in result) setVerify({ location, fingerprint: result.fingerprint })
-      else
+      const result = await api.action(OpenAction, args, { signal: controller.signal })
+      if ('fingerprint' in result) {
+        setVerify({ ...args, fingerprint: result.fingerprint })
+      } else if ('children' in result) {
+        setVerify(undefined)
+        setDraft(undefined)
+        setListing({ id: args.id, ...result })
+      } else
         writingAs(source, () => {
           close()
           switchConversation(parseConversationId(result.conversation))
@@ -191,23 +95,22 @@ function Picker(props: { close: () => void }) {
         })
     } catch (error) {
       setVerify(undefined)
-      setFailure(`${location.id}: ${errorMessage(error)}`)
+      setFailure(`${args.id}: ${errorMessage(error)}`)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Show
-      when={choosing()}
-      fallback={
-        <>
-          <DialogTitle class="pr-6 text-base">
-            {verify() ? 'Verify SSH host key' : 'New remote conversation'}
-          </DialogTitle>
-          <Show
-            when={verify()}
-            fallback={
+    <>
+      <Switch
+        fallback={
+          <>
+            <DialogTitle class="pr-6 text-base">{title}</DialogTitle>
+            <Show
+              when={!props.initial}
+              fallback={<Show when={busy()}>Reading remote folder…</Show>}
+            >
               <div class="-mx-2">
                 <For
                   each={locations.data()}
@@ -225,7 +128,7 @@ function Picker(props: { close: () => void }) {
                       <Button
                         class="h-auto min-w-0 flex-1 p-2 whitespace-normal motion-safe:data-pending:animate-pulse"
                         disabled={busy()}
-                        onClick={(_, { source }) => open(location, source)}
+                        onClick={() => open({ id: location.id })}
                         variant="ghost"
                       >
                         <Destination location={location} />
@@ -235,10 +138,7 @@ function Picker(props: { close: () => void }) {
                         variant="outline"
                         aria-label={`Choose folder on ${location.id}`}
                         disabled={busy()}
-                        onClick={() => {
-                          setChoosing(location)
-                          setFailure(undefined)
-                        }}
+                        onClick={() => open({ id: location.id, browse: true })}
                       >
                         <Folder aria-hidden="true" />
                         Choose folder…
@@ -247,60 +147,152 @@ function Picker(props: { close: () => void }) {
                   )}
                 </For>
               </div>
-            }
-          >
-            {(key) => {
-              let cancel: HTMLElement | undefined
-              onSettled(() => cancel?.focus())
-              return (
-                <>
-                  <Destination location={key().location} />
+            </Show>
+          </>
+        }
+      >
+        <Match when={verify()}>
+          {(key) => {
+            let cancel: HTMLElement | undefined
+            onSettled(() => cancel?.focus())
+            return (
+              <>
+                <DialogTitle class="pr-6 text-base">Verify SSH host key</DialogTitle>
+                <Show when={locations.data()?.find((item) => item.id === key().id)}>
+                  {(item) => (
+                    <>
+                      <Destination location={item()} />
+                      <DialogDescription>
+                        Compare this fingerprint with the one from the machine’s console or
+                        administrator. Cancel unless they match exactly.
+                      </DialogDescription>
+                      <code class="rounded-md bg-muted p-3 text-xs break-all select-all">
+                        {key().fingerprint}
+                      </code>
+                      <div class="flex justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          onClick={props.close}
+                          ref={(button) => {
+                            cancel = button
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          data-agent-confirm={`Trusts the SSH host key for ${item().address}`}
+                          onClick={() => open(key())}
+                          variant="outline"
+                        >
+                          {key().browse ? 'Trust and browse' : 'Trust and open'}
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </Show>
+              </>
+            )
+          }}
+        </Match>
+        <Match when={listing()}>
+          {(item) => {
+            const folder = () => item().folder
+            const path = () => draft() ?? folder()
+            const browse = (next: string) => open({ id: item().id, browse: true, folder: next })
+            return (
+              <>
+                <div class="space-y-1 pr-5">
+                  <DialogTitle class="text-base">New conversation on {item().id}</DialogTitle>
                   <DialogDescription>
-                    Compare this fingerprint with the one from the machine’s console or
-                    administrator. Cancel unless they match exactly.
+                    Choose a working folder. Existing conversations stay where they are.
                   </DialogDescription>
-                  <code class="rounded-md bg-muted p-3 text-xs break-all select-all">
-                    {key().fingerprint}
-                  </code>
-                  <div class="flex justify-end gap-2">
+                </div>
+                <div class="space-y-2">
+                  <Form class="flex items-center gap-2">
                     <Button
-                      variant="ghost"
-                      onClick={props.close}
-                      ref={(button) => {
-                        cancel = button
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      data-agent-confirm={`Trusts the SSH host key for ${key().location.address}`}
-                      onClick={(_, { source }) => open(key().location, source, key().fingerprint)}
+                      size="icon-sm"
                       variant="outline"
+                      aria-label="Parent folder"
+                      disabled={busy() || folder() === item().root}
+                      onClick={() => browse(folder().slice(0, folder().lastIndexOf('/')) || '/')}
                     >
-                      Trust and open
+                      <ArrowUp aria-hidden="true" />
                     </Button>
+                    <Input
+                      aria-label="Remote folder path"
+                      disabled={busy()}
+                      class="h-8"
+                      value={path()}
+                      onValueChange={(value) => {
+                        setFailure(undefined)
+                        setDraft(value)
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy() || !path() || path() === folder()}
+                      onClick={() => browse(path())}
+                    >
+                      Go
+                    </Button>
+                  </Form>
+                  <div class="max-h-[35dvh] min-h-32 overflow-y-auto rounded-md border p-1">
+                    <For
+                      each={item().children}
+                      fallback={
+                        <p class="py-10 text-center text-xs text-muted-foreground">No subfolders</p>
+                      }
+                    >
+                      {(child) => (
+                        <Button
+                          class="w-full justify-start font-normal"
+                          variant="ghost"
+                          disabled={busy()}
+                          onClick={() => browse(`${folder() === '/' ? '' : folder()}/${child}`)}
+                        >
+                          <Folder class="text-muted-foreground" aria-hidden="true" />
+                          <span class="min-w-0 truncate">{child}</span>
+                          <ChevronRight class="ml-auto text-muted-foreground" aria-hidden="true" />
+                        </Button>
+                      )}
+                    </For>
                   </div>
-                </>
-              )
-            }}
-          </Show>
-          <Show when={failure()}>
-            <p role="alert" class="text-error wrap-anywhere">
-              {failure()}
-            </p>
-          </Show>
-        </>
-      }
-    >
-      {(item) => (
-        <Folders
-          id={item().id}
-          initial={item().root}
-          close={props.close}
-          back={() => setChoosing(undefined)}
-        />
-      )}
-    </Show>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy()}
+                    onClick={() => {
+                      if (props.initial) return props.close()
+                      setListing(undefined)
+                      setFailure(undefined)
+                      setDraft(undefined)
+                    }}
+                  >
+                    {props.initial ? 'Cancel' : 'Back'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={busy() || path() !== folder()}
+                    onClick={() => open({ id: item().id, folder: folder() })}
+                  >
+                    Start conversation
+                  </Button>
+                </div>
+              </>
+            )
+          }}
+        </Match>
+      </Switch>
+      <Show when={failure()}>
+        <p role="alert" class="text-error wrap-anywhere">
+          {failure()}
+        </p>
+      </Show>
+    </>
   )
 }
 
@@ -343,7 +335,10 @@ function RemoteLabel() {
           <Dialog open={choose()} onOpenChange={setChoose}>
             <DialogContent class="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-md">
               <Show when={choose()}>
-                <Folders id={match()[1]} initial={match()[2]} close={() => setChoose(false)} />
+                <Picker
+                  initial={{ id: match()[1], folder: match()[2], browse: true }}
+                  close={() => setChoose(false)}
+                />
               </Show>
             </DialogContent>
           </Dialog>

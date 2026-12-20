@@ -361,10 +361,11 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
   it('uses the pinned SSH folder for the conversation and reconnects its kept jobs exactly once', async () => {
     const userHome = join(dir, 'remote-user')
     const home = join(dir, 'remote-home')
-    const root = join(dir, 'remote-only')
+    const base = join(dir, 'remote-only')
+    const root = join(base, 'my app')
     const settings = join(userHome, '.ultimate/settings.json')
     const { user, port, host, identityFile } = target
-    const box = { id: 'build-box', user, host, port, identityFile, files: 'remote', root }
+    const box = { id: 'build-box', user, host, port, identityFile, files: 'remote', root: base }
     await mkdir(join(userHome, '.ultimate'), { recursive: true })
     await writeFile(
       settings,
@@ -377,7 +378,7 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
       (
         await exec.run(target.root, 'bash', ['-ec', `mkdir -p '${root}'; cd '${root}'; ${command}`])
       ).stdout.trim()
-    await remote('echo remote-policy >AGENTS.md')
+    await remote('echo remote-policy >AGENTS.md; ln -s / ../outside')
     const faux = fauxProvider()
     let prompt = ''
     const respond: FauxResponseFactory = (transcript) => {
@@ -398,15 +399,22 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
     const boot = () => fauxServer({ home, userHome, ultimateRoot: process.cwd(), faux })
     let server = await boot()
     try {
-      const open = async (fingerprint?: string) =>
+      const open = async (args: { folder?: string; fingerprint?: string; browse?: boolean }) =>
         (
           await post(server, '/api/extensions/ssh-exec/actions/open', {
-            args: { id: box.id, fingerprint },
+            args: { id: box.id, ...args },
           })
         ).data
-      const { result: first } = await open()
+      const { result: first } = await open({ browse: true })
       expect(first.fingerprint).toMatch(/^SHA256:/)
-      const opened = await open(first.fingerprint)
+      const listing = await open({ browse: true, fingerprint: first.fingerprint })
+      expect(listing.result).toMatchObject({
+        root: base,
+        folder: base,
+        children: expect.arrayContaining(['my app']),
+      })
+      expect((await open({ folder: 'outside' })).error).toContain('inside')
+      const opened = await open({ folder: 'my app' })
       expect(opened.result).toHaveProperty('conversation')
       const id = opened.result.conversation as ConversationId
       const handle = async () => (await server.harness.conversation(id, BACKGROUND_CONTEXT))!
@@ -456,6 +464,8 @@ describe.skipIf(!existsSync(sshd))('ssh-exec against a local sshd', () => {
       expect(build).toContain('remote process group')
       const log = /host only\): ([^\\]+)/.exec(build)![1]
       await until(async () => (await readFile(log, 'utf8')).includes('started'))
+      expect((await open({})).result.conversation).not.toBe(id)
+      expect(await bash('pwd')).toContain(root)
       const dataLink = execFileSync('ps', ['-o', 'pid=,args=', '--ppid', String(process.pid)], {
         encoding: 'utf8',
       })

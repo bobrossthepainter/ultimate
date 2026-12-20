@@ -156,7 +156,7 @@ so branches adding divergences in parallel do not edit the same lines.
 ### Remote SSH conversations and retained jobs
 
 - Touches: `package.json` + `pnpm-lock.yaml` (`@earendil-works/pi-env`), `lib/ssh-route.shared.ts`,
-  `extensions/ssh-exec/` (picker, pins, remote tools, retained terminals), `extensions/exec/` (route reservation,
+  `extensions/ssh-exec/` (folder picker, pins, remote tools, retained terminals), `extensions/exec/` (route reservation,
   remote assignment contract), `extensions/messages/`, `extensions/lineage/`, `extensions/subagents/` (branch and
   child handoffs), `extensions/status-line/`, `extensions/coding-tools/` (remote Bash, logs, lifecycle, hints),
   `extensions/tester/` (refuse host test cache), `extensions/attachments/` (inline images only), `test/exec.test.ts`,

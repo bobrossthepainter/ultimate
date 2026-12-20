@@ -37,14 +37,18 @@ over SSH. No Ultimate installation or shared folder is needed. There is no SSH c
 password prompt or copying of the host environment. Set up Git credentials on the target itself.
 
 - **First contact:** select **New remote conversation** in the sidebar or command palette. Compare the SHA256
-  fingerprint with the server administrator's value from a separate trusted channel, then choose **Trust and open**.
+  fingerprint with the server administrator's value from a separate trusted channel, then choose **Trust and open** or **Trust and browse**.
   The agent can't confirm. Ultimate rechecks the fingerprint and pins it under a host-and-port alias in
   `~/.ultimate/ssh/`. A changed key blocks new connections. For an intentional rotation, verify the replacement
   independently, remove the old pin file named in the error, and repeat first contact.
-- **From chat:** ask @ultimate “On build-box, run the tests.” It can start a branch there. A branch can delegate a
-  single task with `subagent start` and `remote: "build-box"`. Remote children default to the same folder. Or open a
-  fresh conversation directly. Existing conversations don't move. Removing or changing the destination blocks old
-  routes, even across a restart. Restore the original settings to reach them again.
+- **Choose a folder:** select the machine to start at `root`, or **Choose folder…** to browse or paste a path.
+  Relative paths start at `root`; absolute paths must also be inside it. The folder must exist and resolve inside
+  `root` on the target. Select **Start conversation**. From an SSH chat, select the path above the composer to start
+  another conversation. The current conversation and its jobs stay put.
+- **From chat:** ask @ultimate “On build-box, run the tests in services/api.” Both `branch` and `subagent start`
+  take `remote: "build-box:services/api"` (`/srv/app/services/api` here) or `remote: "build-box"` for the root.
+  Omit `remote` to inherit a remote parent's exact folder. Removing or changing the destination, including its
+  configured root, blocks old routes even across a restart. Restore the original settings to reach them again.
 - **On the target:** `read`, `write`, `edit`, `listFiles` and `bash` use the selected folder; its `AGENTS.md` is read
   for the prompt. No remote extensions load. Edits are direct: don't run overlapping edits. Use `git diff` and Git
   from Bash instead of the Diff tab, worktree isolation or landing. Host commit hooks and events don't apply.

@@ -34,7 +34,7 @@ export const branchTool = (host: ExtensionHost) =>
       remote: opt(
         str({
           minLength: 1,
-          description: 'SSH location id; work directly in that remote folder, without a worktree.',
+          description: 'SSH location id or id:subfolder. Edits directly, without a worktree.',
         }),
       ),
       images: opt(imagesParameter),

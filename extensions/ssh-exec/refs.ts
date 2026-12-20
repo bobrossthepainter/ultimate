@@ -7,8 +7,14 @@ export type Location = { id: string; root: string; address: string }
 /** No arguments → available remote locations. */
 export const LocationsAction = actionRef<null, Location[]>('ssh-exec', 'locations')
 
-/** `{ id, fingerprint? }` → a new conversation id, or the host key fingerprint to verify before retrying. */
+/** A checked working folder and its immediate subdirectories on the target. */
+export type Folders = { root: string; folder: string; children: string[] }
+
+/** A named target; browse lists a folder instead of creating a conversation. Only a person can supply fingerprint. */
+export type OpenArgs = { id: string; folder?: string; browse?: boolean; fingerprint?: string }
+
+/** Check the host key first, then return a folder listing or the new conversation id. */
 export const OpenAction = actionRef<
-  { id: string; fingerprint?: string },
-  { conversation: number } | { fingerprint: string }
+  OpenArgs,
+  { conversation: number } | { fingerprint: string } | Folders
 >('ssh-exec', 'open')

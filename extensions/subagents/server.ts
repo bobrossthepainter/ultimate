@@ -896,7 +896,7 @@ export default function subagents(
             str({
               minLength: 1,
               description:
-                'For start: SSH location id. Edits the remote folder directly, no worktree.',
+                'For start: SSH location id or id:subfolder. Omit to inherit a remote parent’s folder. No worktree.',
             }),
           ),
           isolate: opt(strEnum(['none', 'worktree'])),

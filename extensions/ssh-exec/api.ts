@@ -25,6 +25,7 @@ export interface SshExecService {
     id: string,
     signal: AbortSignal,
     trust?: string,
+    folder?: string,
   ): Promise<{ route: string } | { fingerprint: string }>
 }
 /** SSH exec targets; `want` it, since ssh-exec is optional. */

@@ -92,7 +92,7 @@ export type RemoteAgent = {
 }
 /** Configure a new branch or child for a trusted remote location, never a local worktree. */
 export const RemoteSessions = defineApi<{
-  /** Select a named location or the parent's existing remote route. */
+  /** Select a named location (id or id:subfolder) or the parent's existing remote route. */
   select(location: string, child: boolean, signal?: AbortSignal): Promise<RemoteAgent>
   /** Start a reconnectable job against a pinned route. Returns the command receipt. */
   start(
