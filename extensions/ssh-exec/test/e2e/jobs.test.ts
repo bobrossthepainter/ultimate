@@ -47,7 +47,7 @@ it('replays a kept PTY from the host log offset and reports only the bytes the r
     ...apis(new Map([['conversations', { concludedIn }]])),
     notice: console.warn,
   })
-  const connection = new Connection({ command: [localDaemon()] })
+  const connection = new Connection({ command: ['env', 'TMPDIR=/tmp', localDaemon()] })
   const env = new RemoteExecutionEnv({ connection, id: 'test', cwd: home })
   const jobs = remoteJobs(host, () => env)
   const state = async () => (await harness.snapshot(RemoteJobs, owner.id, context))!
