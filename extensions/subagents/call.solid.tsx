@@ -374,6 +374,9 @@ function StartCall(props: SolidToolProps) {
             <span class="flex min-w-0 items-center gap-2">
               <span class="flex min-h-[1.125rem] min-w-0 flex-1 items-center gap-x-2 overflow-hidden">
                 <AgentName view={view} />
+                <Show when={text(view.call().args.remote)}>
+                  {(name) => <span class="truncate text-xs text-brand">SSH {name()}</span>}
+                </Show>
                 <Show when={view.childId()}>
                   {(id) => (
                     <span class="shrink-0 text-[0.6875rem] text-muted-foreground/60">#{id()}</span>

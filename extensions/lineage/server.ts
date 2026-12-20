@@ -29,6 +29,7 @@ import {
 } from '@earendil-works/pi-durable'
 import { implementAction } from '../../lib/actions.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import type { RemoteAgent } from '../exec/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import { Branch, Branched, LineageApi, Memory, MemorySearch } from './api.ts'
 import { ConversationsApi, Thread } from '../conversations/api.ts'
@@ -212,6 +213,7 @@ type PromptInput = {
 export type BranchInput = PromptInput & {
   from: ConversationId
   at: EntryId
+  remote?: RemoteAgent
   deliver?: false
   receipt?: { taskId: TaskId; callId: string }
 }
@@ -286,6 +288,7 @@ async function forkBranch(host: ExtensionHost, tx: Tx, input: BranchInput) {
   delete branchWithOrdinaryTools.modelTools
   delete branchWithOrdinaryTools.extensions
   delete branchWithOrdinaryTools.instructions
+  if (input.remote) Object.assign(branchWithOrdinaryTools, input.remote)
   if (input.isolated) await host.need(WorkspacesApi).create(tx, fork.id, host.projectRoot)
   ;(await tx.doc(Branch, fork.id)).branch = { from, at, intent: prompt }
   const titleUntilSummary = intentLine(prompt, input.title)

@@ -2,7 +2,7 @@ import { inProcess, overshadowed, rebuiltOnOpen, retriedLater } from '../../lib/
 import { mkdtempSync, rmSync } from 'node:fs'
 import { readSettings, userSettingsPath } from '../../lib/settings.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
-import { Protocol } from '../exec/api.ts'
+import { Protocol, RemoteSessions } from '../exec/api.ts'
 import type { ExecTarget } from '../exec/api.ts'
 import { SshExecApi } from './api.ts'
 import type { TargetStatus } from './api.ts'
@@ -97,10 +97,25 @@ export default async function sshExec(host: ExtensionHost) {
   host.onClose(async () => {
     await Promise.all(targets.map((target) => release(target, sockets).catch(overshadowed)))
   })
-  return { name: 'ssh-exec' }
+  host.implement(RemoteSessions, {
+    select: async (location, child) => previewAgent(location, child),
+  })
+  return defineExtension({
+    name: 'ssh-exec',
+    sections: [
+      section('remote', ({ agent }) => {
+        const here = sample.find((item) => agent.cwd === route(item))
+        const has = (name: string) => agent.tools.some((tool) => tool.name === name)
+        if (here)
+          return `UI preview only: you are assigned to SSH ${here.id} ${here.root}. No real files, commands or SSH connection exist yet. Report your assignment, never invent a result. ${has('subagent') ? 'Delegate via subagent start with remote set to the location id if requested.' : ''}`
+        if (!has('branch') && !has('subagent')) return undefined
+        return `SSH locations (id, folder): ${sample.map((item) => item.id + ' ' + item.root).join(', ')}. UI preview only; no real commands. When the request names one or clearly requires it, use ${has('branch') ? 'branch with remote set to the location id' : 'subagent start with remote set to the location id'}; do not run local commands for remote work. If the location is unclear, ask. A remote assignment edits directly; no worktree.`
+      }),
+    ],
+  })
 }
 
-import { configure } from '@earendil-works/pi-durable'
+import { AgentDoc, configure, defineExtension, section } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
 import type { ActionContext } from '../../server/actions.ts'
 import { hostDefault } from '../../lib/agents.ts'
@@ -110,6 +125,16 @@ const sample = [
   { id: 'dev-container', root: '/workspace', address: 'dev@localhost:2222' },
   { id: 'staging', root: '/srv/app', address: 'dev@staging.example.org:22' },
 ]
+const route = (item: (typeof sample)[number]) => `/.ultimate-ssh/${item.id}/preview${item.root}`
+function previewAgent(location: string, child: boolean) {
+  const item = sample.find((row) => row.id === location || route(row) === location)
+  if (!item) throw new Error('Choose a configured location')
+  return {
+    cwd: route(item),
+    extensions: ['messages', 'conversations', 'subagents', 'ssh-exec'],
+    tools: child ? [] : ['subagent'],
+  }
+}
 export const actions = {
   locations: () => sample,
   async open(args: unknown, { host }: ActionContext) {
@@ -122,11 +147,8 @@ export const actions = {
     const agent = await hostDefault(host)
     const conversation = await host.harness().commit(async (tx) => {
       const created = await tx.createConversation({ ownership: { kind: 'ownerless' } })
-      await configure(tx, created.id, {
-        ...agent,
-        cwd: `/.ultimate-ssh/${id}/preview${item.root}`,
-        tools: [],
-      })
+      await configure(tx, created.id, agent)
+      Object.assign(await tx.doc(AgentDoc, created.id), previewAgent(id, false))
       ;(await tx.doc(host.metadata, created.id)).title = `${id} · Preview only`
       return created.id
     }, context)

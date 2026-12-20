@@ -62,7 +62,7 @@ import { createChild, reconfigure, started } from './children.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { meansNone } from '../../lib/errors.shared.ts'
 import { shortTitle } from '../../lib/title.ts'
-import { Exec } from '../exec/api.ts'
+import { Exec, RemoteSessions } from '../exec/api.ts'
 import { WorkspacesApi } from '../workspaces/api.ts'
 import type { DeliveredMessage } from '../entries/api.ts'
 import { ConversationsApi, Marks, Thread } from '../conversations/api.ts'
@@ -891,6 +891,13 @@ export default function subagents(
           id: opt(int({ minimum: 1 })),
           text: opt(str()),
           steer: opt(bool()),
+          remote: opt(
+            str({
+              minLength: 1,
+              description:
+                'For start: SSH location id. Edits the remote folder directly, no worktree.',
+            }),
+          ),
           isolate: opt(strEnum(['none', 'worktree'])),
           images: opt(imagesParameter),
         }),
@@ -976,8 +983,18 @@ export default function subagents(
                   )
                 : undefined
             const label = definition && (args.agent ? (args.label ?? definition.name) : args.label!)
+            const location =
+              args.remote ?? (parent.cwd?.startsWith('/.ultimate-ssh/') ? parent.cwd : undefined)
+            if (definition && location && (args.isolate === 'worktree' || args.fork))
+              throw new Error(
+                'Remote agents start from the task alone and edit directly. Omit fork and isolate.',
+              )
+            const remote =
+              definition && location
+                ? await host.need(RemoteSessions).select(location, true)
+                : undefined
             const isolated =
-              definition && (args.isolate ?? definition.isolate ?? 'none') === 'worktree'
+              !remote && definition && (args.isolate ?? definition.isolate ?? 'none') === 'worktree'
             const checkout =
               isolated && (await isolatable(parent.cwd ?? host.projectRoot, exec.git))
             if (checkout && 'reason' in checkout)
@@ -1048,6 +1065,13 @@ export default function subagents(
                   cwd: parent.cwd ?? host.projectRoot,
                 })
                 conversationId = child.id
+                if (remote) {
+                  const agent = await tx.doc(AgentDoc, child.id)
+                  const allowed = agent.tools
+                  Object.assign(agent, remote)
+                  if (Array.isArray(allowed))
+                    agent.tools = remote.tools.filter((name) => allowed.includes(name))
+                }
                 await started(host, tx, child, label!, 'child')
                 const runs = await tx.doc(Runs, ROOT_CONVERSATION_ID)
                 const { model: ran, thinkingLevel } = await tx.doc(AgentDoc, child.id)

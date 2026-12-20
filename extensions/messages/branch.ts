@@ -11,6 +11,7 @@ import {
 } from '../../lib/agents.ts'
 import { Family } from '../models/api.ts'
 import { readFamilies } from '../../lib/families-settings.ts'
+import { RemoteSessions } from '../exec/api.ts'
 import { LineageApi } from '../lineage/api.ts'
 import { imagesParameter, resolveImages } from '../../lib/images.ts'
 import type { ImagesRef } from '../../lib/images.ts'
@@ -30,6 +31,12 @@ export const branchTool = (host: ExtensionHost) =>
       title: opt(str({ minLength: 1, maxLength: 60 })),
       family: opt(str({ minLength: 1 })),
       isolated: opt(bool()),
+      remote: opt(
+        str({
+          minLength: 1,
+          description: 'SSH location id; work directly in that remote folder, without a worktree.',
+        }),
+      ),
       images: opt(imagesParameter),
     }),
     ...safeToRerun(
@@ -75,13 +82,19 @@ export const branchTool = (host: ExtensionHost) =>
           host.modelRuntime,
         )
         const { model, thinkingLevel, modelTools, tools } = authenticatedOrDefaultAgent
+        if (input.remote && input.isolated)
+          throw new Error('Remote branches edit directly. Leave out isolated.')
+        const remote = input.remote
+          ? await host.need(RemoteSessions).select(input.remote, false)
+          : undefined
         const branch = await lineage.branch(
           {
             from,
             at,
             prompt: input.prompt,
             ...(input.title ? { title: input.title } : {}),
-            isolated: input.isolated ?? (await inWorkTree(host.projectRoot)),
+            remote,
+            isolated: !remote && (input.isolated ?? (await inWorkTree(host.projectRoot))),
             deliver: false,
             receipt: { taskId: api.taskId, callId: api.callId },
             ...(model ? { model } : {}),
@@ -91,11 +104,14 @@ export const branchTool = (host: ExtensionHost) =>
         )
 
         await host.harness().commit(async (tx) => {
-          await configure(tx, branch.id, {
-            instructions: coordinator.instructions,
-            ...(modelTools && 'add' in modelTools && modelTools.add?.length ? { modelTools } : {}),
-            ...(coordinator.tools || coordinator.denyTools?.length ? { tools } : {}),
-          })
+          if (!remote)
+            await configure(tx, branch.id, {
+              instructions: coordinator.instructions,
+              ...(modelTools && 'add' in modelTools && modelTools.add?.length
+                ? { modelTools }
+                : {}),
+              ...(coordinator.tools || coordinator.denyTools?.length ? { tools } : {}),
+            })
           ;(await tx.doc(host.metadata, branch.id)).label = 'coordinator'
           ;(await tx.doc(Family, branch.id)).name = definitionFamily(
             coordinator,

@@ -167,7 +167,8 @@ export function BranchCall(props: CallProps) {
   )
   const id = () => (started() ? parseConversationId(Number(started()?.[1])) : undefined)
   const message = createMemo(() => log()?.messages.find((m) => m.id === Number(started()?.[2])))
-  const args = () => props.call.args as { prompt?: string; root?: number; isolated?: boolean }
+  const args = () =>
+    props.call.args as { prompt?: string; root?: number; isolated?: boolean; remote?: string }
   const state = () => {
     if (id() === undefined) return 'starting'
     const status = message()?.state
@@ -185,6 +186,9 @@ export function BranchCall(props: CallProps) {
           <>
             <GitBranch class="size-3 shrink-0 text-brand" />
             <span class="shrink-0">Branch</span>
+            <Show when={args().remote}>
+              {(name) => <span class="truncate text-brand">SSH {name()}</span>}
+            </Show>
             <Show when={id()}>
               {(branch) => (
                 <span class="flex min-w-0 text-foreground/80">
@@ -214,7 +218,11 @@ export function BranchCall(props: CallProps) {
             </Show>
             <span class="shrink-0 max-sm:hidden">
               {args().root !== undefined && `from #${args().root} · `}
-              {(args().isolated ?? true) ? 'isolated' : 'shared'}
+              {args().remote
+                ? `SSH ${args().remote}`
+                : (args().isolated ?? true)
+                  ? 'isolated'
+                  : 'shared'}
               <Show when={message()?.images}>
                 {(images) => ` · ${plural(images().count, 'image')}`}
               </Show>

@@ -81,3 +81,11 @@ export type ExecTargets = ExecProtocol & {
 /** The extension point another extension fills to run a project's directories somewhere else; exec wants it. */
 export const Protocol = defineApi<ExecTargets>()('exec.protocol')
 export const tier = 'core'
+
+/** A fixed remote location and the only extensions and tools a conversation may use there. */
+export type RemoteAgent = { cwd: string; extensions: string[]; tools: string[] }
+/** Configure a new branch or child for a trusted remote location, never a local worktree. */
+export const RemoteSessions = defineApi<{
+  /** Select a named location or the parent's existing remote route. */
+  select(location: string, child: boolean): Promise<RemoteAgent>
+}>()('exec.remote-sessions')
