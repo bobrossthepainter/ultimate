@@ -137,7 +137,10 @@ export async function recordStarted(tx: Tx, { conversation, name }: Started, ser
   if (!server) state.finite = [...(state.finite ?? []), name]
 }
 
-export async function forgetStarted(tx: Tx, keep: (name: string) => boolean) {
+const keptBySsh = (name: string) => name.startsWith('ssh-')
+
+export async function forgetStarted(tx: Tx, keepLocal: (name: string) => boolean) {
+  const keep = (name: string) => keptBySsh(name) || keepLocal(name)
   const state = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
   if (state.finite) state.finite = state.finite.filter(keep)
   for (const [conversation, names] of Object.entries(state.started)) {
@@ -150,13 +153,12 @@ export async function forgetStarted(tx: Tx, keep: (name: string) => boolean) {
 export async function takeStarted(tx: Tx, conversations: ConversationId[]) {
   const state = await tx.doc(BackgroundGroups, ROOT_CONVERSATION_ID)
   const taken: Started[] = []
-  for (const conversation of conversations) {
-    for (const name of state.started[conversation] ?? []) taken.push({ conversation, name })
-    delete state.started[conversation]
-  }
-  if (state.finite && taken.length) {
+  for (const conversation of conversations)
+    for (const name of state.started[conversation] ?? [])
+      if (!keptBySsh(name)) taken.push({ conversation, name })
+  if (taken.length) {
     const removed = new Set(taken.map(({ name }) => name))
-    state.finite = state.finite.filter((name) => !removed.has(name))
+    await forgetStarted(tx, (name) => !removed.has(name))
   }
   return taken
 }

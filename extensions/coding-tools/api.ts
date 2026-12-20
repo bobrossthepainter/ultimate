@@ -4,13 +4,13 @@ import { checkpointEvery } from '../../shared/checkpoint.ts'
 
 import { BackgroundGroupsDoc, type BackgroundState, PendingWorkDoc } from './refs.ts'
 
-export { Committed } from './refs.ts'
+export { BackgroundEndedEntry, BackgroundStarted, Committed } from './refs.ts'
 export const tier = 'core'
 
 /**
  * On the root: `started` lists all running bash groups by conversation; `finite` lists the names of jobs
  * that keep the instance awake. A group leaves both when it ends, its conversation or an owner concludes,
- * or the host restarts.
+ * or the host restarts (except kept SSH groups).
  */
 export const BackgroundGroups = defineDoc<BackgroundState>({
   kind: BackgroundGroupsDoc.kind,
